@@ -2,7 +2,8 @@ name: Sync release
 
 # Fork addition. Push a tag like v5.0.2-sync1 (or run it by hand with a version)
 # to test, then publish:
-#   - felipefc10/web-logbook-sync:<tag> (+ latest) for the Home Assistant add-on,
+#   - felipefc10/web-logbook-sync:<tag without v> (+ latest) for the Home Assistant add-on
+#     (its config.yaml version is that same string, e.g. 5.0.2-sync1),
 #   - the signed Android APK as a GitHub release asset.
 #
 # Secrets: DOCKER_USER, DOCKER_PASS (Docker Hub), KEYSTORE_BASE64, KEYSTORE_PASSWORD
@@ -68,6 +69,7 @@ jobs:
           git push origin "refs/tags/$VERSION"
       - name: Build
         run: |
+          echo "IMAGE_TAG=${VERSION#v}" >> "$GITHUB_ENV"
           make npm_install build_ui
           CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags="-s -w" -o dist/web-logbook-linux-arm64/web-logbook ./app
       - uses: docker/setup-qemu-action@v3
@@ -83,7 +85,7 @@ jobs:
           platforms: linux/arm64
           push: true
           tags: |
-            ${{ secrets.DOCKER_USER }}/web-logbook-sync:${{ env.VERSION }}
+            ${{ secrets.DOCKER_USER }}/web-logbook-sync:${{ env.IMAGE_TAG }}
             ${{ secrets.DOCKER_USER }}/web-logbook-sync:latest
 
   apk:
@@ -127,4 +129,4 @@ jobs:
         run: |
           gh release create "$VERSION" "$RUNNER_TEMP/Logbook-$VERSION.apk" \
             --title "Logbook $VERSION" \
-            --notes "Android app and add-on image felipefc10/web-logbook-sync:$VERSION, built from ${GITHUB_SHA::7}."
+            --notes "Android app and add-on image felipefc10/web-logbook-sync:${VERSION#v}, built from ${GITHUB_SHA::7}."
