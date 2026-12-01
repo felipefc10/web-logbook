@@ -200,6 +200,8 @@ func main() {
 	}
 	app.timeFieldsAutoFormat = settings.TimeFieldsAutoFormat
 
+	app.startCloudSync()
+
 	// create distance cache on background
 	go app.db.CreateDistanceCache()
 
@@ -215,8 +217,6 @@ func main() {
 			app.infoLog.Printf("custom.css and custom.js are loaded from %q if they exist\n", cfg.customDir)
 		}
 	}
-
-	app.startCloudSync()
 
 	// main app
 	err = app.serve()

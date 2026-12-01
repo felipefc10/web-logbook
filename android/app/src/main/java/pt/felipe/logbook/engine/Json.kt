@@ -13,7 +13,9 @@ import kotlinx.serialization.json.longOrNull
 // Screens edit the engine's JSON as it is, so fields this app does not know
 // (a newer upstream version) go back to the engine untouched.
 
+/** The value at a dotted path; an empty path is the value itself (an array item, say). */
 fun JsonElement?.at(path: String): JsonElement? {
+    if (path.isEmpty()) return this
     var cur: JsonElement? = this
     for (k in path.split('.')) cur = (cur as? JsonObject)?.get(k) ?: return null
     return cur

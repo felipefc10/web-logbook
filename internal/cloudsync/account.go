@@ -21,6 +21,7 @@ type Status struct {
 	Oversize   []string    `json:"oversize"`    // rows too big for the cloud, kept only locally
 	DeviceSign *DeviceCode `json:"device_sign"` // code to enter while a device sign-in waits
 	CanDevice  bool        `json:"can_device_sign_in"`
+	Applied    int64       `json:"applied"` // grows when cloud changes reach this database
 }
 
 func (e *Engine) Status(ctx context.Context) (Status, error) {
@@ -37,7 +38,7 @@ func (e *Engine) Status(ctx context.Context) (Status, error) {
 		return s, err
 	}
 	e.stMu.Lock()
-	s.LastError, s.Syncing, s.Oversize, s.DeviceSign = e.lastErr, e.syncing, e.oversize, e.signingIn
+	s.LastError, s.Syncing, s.Oversize, s.DeviceSign, s.Applied = e.lastErr, e.syncing, e.oversize, e.signingIn, e.applied
 	e.stMu.Unlock()
 	return s, nil
 }

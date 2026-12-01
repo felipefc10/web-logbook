@@ -46,17 +46,18 @@ object Store {
             runCatching { api() }.onFailure { error.value = it.message; return@launch }
             refresh()
             ready.value = true
-            var lastSync = 0L
+            var applied = -1L
             while (true) {
                 // While the app is open the sync chip stays current, and data
                 // that arrived from the cloud shows up without a manual refresh.
+                // Only rounds that changed local data reload the screens.
                 runCatching {
                     val s = api().get("/api/sync/status")
                     _sync.value = s
-                    val last = s.long("last_sync")
-                    if (last != lastSync) {
-                        if (lastSync != 0L) refresh()
-                        lastSync = last
+                    val now = s.long("applied")
+                    if (now != applied) {
+                        if (applied >= 0) refresh()
+                        applied = now
                     }
                 }
                 delay(4000)

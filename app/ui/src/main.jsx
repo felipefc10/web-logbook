@@ -34,6 +34,7 @@ import PersonViewPage from './pages/PersonViewPage.jsx';
 import ErrorPage from './pages/ErrorPage.jsx';
 import AttachmentsPage from './pages/AttachmentsPage.jsx';
 import SettingsFieldsAndLayoutPage from './pages/SettingsFieldsAndLayoutPage.jsx';
+import SyncPage from './pages/SyncPage';
 
 const router = createBrowserRouter([
   {
@@ -89,7 +90,8 @@ const router = createBrowserRouter([
           },
           { path: 'import', element: <ImportPage /> },
           { path: 'settings', element: <SettingsGeneralPage /> },
-          { path: 'fields-and-layout', element: <SettingsFieldsAndLayoutPage /> }
+          { path: 'fields-and-layout', element: <SettingsFieldsAndLayoutPage /> },
+          { path: 'sync', element: <SyncPage /> }
         ]
       },
       { path: '/signin', element: <SignInPage /> },

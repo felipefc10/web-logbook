@@ -19,6 +19,7 @@ import MenuOpenIcon from '@mui/icons-material/MenuOpen';
 // Custom
 import { fetchAuthEnabled, fetchLatestRelease, fetchVersion } from '../../../util/http/settings';
 import ThemeSwitcher from './ThemeSwitcher';
+import SyncChip from '../../Sync/SyncChip';
 
 
 const AppTitle = () => {
@@ -74,6 +75,7 @@ const ToolbarActions = () => {
 
   return (
     <Stack direction="row" spacing={0} sx={{ alignItems: "center" }}>
+      <SyncChip />
       {auth && (
         <Tooltip title="Logout">
           <IconButton onClick={handleLogout}>

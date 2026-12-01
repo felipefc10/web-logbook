@@ -51,7 +51,7 @@ class Col(
 )
 
 /** The web logbook's columns, in its default order or the owner's saved order. */
-fun logbookColumns(): List<Col> {
+fun logbookColumns(ordered: Boolean = true): List<Col> {
     val n: (String) -> String = { Store.fieldName(it) }
     val tf = Store.timeFormat
     val df = Store.dateFormat
@@ -107,10 +107,18 @@ fun logbookColumns(): List<Col> {
         add(Col("has_attachment", "📎", "", 26.dp, { if (it.int("attachments_count") > 0) "📎" else "" }))
         add(Col("tags", n("tags"), "", 100.dp, { it.str("tags") }, align = TextAlign.Start))
     }
-    val order = Store.settings.value.arr("logbook_profile.table_columns").map { it.toString().trim('"') }
-    if (order.isEmpty()) return cols
-    val byField = cols.associateBy { it.field }
-    return order.mapNotNull { byField[it] }
+    if (!ordered) return cols
+    val s = Store.settings.value
+    return visibleColumns(cols, s.arr("logbook_profile.table_columns").map { it.str("") }, s.arr("logbook_profile.table_hidden_columns").map { it.str("") })
+}
+
+/** Upstream's LogbookLayout rule: saved order first, then every other column not hidden. */
+fun visibleColumns(all: List<Col>, order: List<String>, hidden: List<String>): List<Col> {
+    val byField = all.associateBy { it.field }
+    val hide = hidden.toSet()
+    val ordered = order.filter { it in byField && it !in hide }.distinct().map { byField.getValue(it) }
+    val seen = ordered.map { it.field }.toSet()
+    return ordered + all.filter { it.field !in seen && it.field !in hide }
 }
 
 fun searchText(f: JsonObject): String = listOf(

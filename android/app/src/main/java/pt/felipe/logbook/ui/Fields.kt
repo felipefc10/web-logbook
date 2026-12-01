@@ -22,6 +22,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import pt.felipe.logbook.data.formatDate
@@ -46,12 +47,14 @@ fun TextInput(
     onLeave: (() -> Unit)? = null,
     trailing: @Composable (() -> Unit)? = null,
     minLines: Int = 1,
+    enabled: Boolean = true,
 ) {
     var focused by remember { mutableStateOf(false) }
     OutlinedTextField(
         value = value,
+        enabled = enabled,
         onValueChange = { onChange(if (upper) it.uppercase() else it) },
-        label = { Text(label, maxLines = 1) },
+        label = { FieldLabel(label) },
         placeholder = placeholder?.let { { Text(it) } },
         singleLine = singleLine,
         minLines = minLines,
@@ -79,7 +82,7 @@ fun TimeInput(label: String, minutes: Int, onChange: (Int) -> Unit, modifier: Mo
             text = maskTimeInput(it, format)
             onChange(parseTime(text, format))
         },
-        label = { Text(label, maxLines = 1) },
+        label = { FieldLabel(label) },
         placeholder = { Text(if (format == 3) "0.0" else "H:MM") },
         singleLine = true,
         keyboardOptions = KeyboardOptions(keyboardType = if (format == 3) KeyboardType.Decimal else KeyboardType.Number),
@@ -103,7 +106,7 @@ fun ClockInput(label: String, value: String, onChange: (String) -> Unit, modifie
     OutlinedTextField(
         value = value,
         onValueChange = { onChange(it.filter(Char::isDigit).take(4)) },
-        label = { Text(label, maxLines = 1) },
+        label = { FieldLabel(label) },
         placeholder = { Text("HHMM") },
         singleLine = true,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
@@ -159,7 +162,7 @@ fun Select(label: String, value: String, options: List<Pair<String, String>>, on
             value = options.firstOrNull { it.first == value }?.second ?: value,
             onValueChange = {},
             readOnly = true,
-            label = { Text(label, maxLines = 1) },
+            label = { FieldLabel(label) },
             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded) },
             modifier = Modifier.fillMaxWidth().menuAnchor(MenuAnchorType.PrimaryNotEditable),
         )
@@ -178,7 +181,7 @@ fun DateInput(label: String, iso: String, dateFormat: String, onChange: (String)
         value = if (iso.isBlank()) "" else formatDate(iso, dateFormat),
         onValueChange = {},
         readOnly = true,
-        label = { Text(label, maxLines = 1) },
+        label = { FieldLabel(label) },
         trailingIcon = {
             Row {
                 if (clearable && iso.isNotBlank()) IconButton({ onChange("") }) { Icon(Icons.Outlined.Close, "Clear") }
@@ -251,3 +254,7 @@ fun Confirm(title: String, text: String, confirm: String = "Delete", onConfirm: 
         dismissButton = { TextButton(onDismiss) { Text("Cancel") } },
     )
 }
+
+/** Field label on one line, cut with "…" rather than at a word ("Departure Place" in a narrow box). */
+@Composable
+private fun FieldLabel(text: String) = Text(text, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)

@@ -59,6 +59,8 @@ fun SyncScreen() {
                         Store.api().post("/api/sync/signin", jsonOf("id_token" to token))
                     }
                 }, enabled = BuildConfig.GOOGLE_WEB_CLIENT_ID.isNotEmpty()) { Text("Sign in with Google") }
+                if (BuildConfig.GOOGLE_WEB_CLIENT_ID.isEmpty()) Text("Google sign-in is not set up in this build yet (no web client in google-services.json).",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
             }
         }
         if (conflicts.isNotEmpty()) Text("Conflicts", style = MaterialTheme.typography.titleLarge)

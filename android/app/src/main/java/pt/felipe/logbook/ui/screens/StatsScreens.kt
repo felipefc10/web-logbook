@@ -56,9 +56,9 @@ fun rememberFilteredFlights(default: String = "All Time"): Pair<List<JsonObject>
 
 @Composable
 private fun Tile(title: String, value: String, modifier: Modifier) {
-    OutlinedCard(modifier) {
+    OutlinedCard(modifier.fillMaxHeight()) {
         Column(Modifier.padding(10.dp)) {
-            Text(title, style = MaterialTheme.typography.labelMedium, maxLines = 1, color = MaterialTheme.colorScheme.secondary)
+            Text(title, style = MaterialTheme.typography.labelMedium, maxLines = 2, color = MaterialTheme.colorScheme.secondary)
             Text(value, style = MaterialTheme.typography.titleLarge)
         }
     }
@@ -68,7 +68,7 @@ private fun Tile(title: String, value: String, modifier: Modifier) {
 private fun Tiles(items: List<Pair<String, String>>) {
     val cols = if (LocalConfiguration.current.screenWidthDp >= 600) 4 else 2
     items.chunked(cols).forEach { row ->
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             row.forEach { (t, v) -> Tile(t, v, Modifier.weight(1f)) }
             repeat(cols - row.size) { Spacer(Modifier.weight(1f)) }
         }

@@ -35,6 +35,9 @@ const (
 	maxRow    = 900_000 // Firestore documents hold up to 1 MiB
 	interval  = time.Minute
 	debounce  = 3 * time.Second
+	// The first round waits for upstream's start-up work (the distance cache
+	// keeps a read open while it reads more; a write queued then stalls both).
+	startDelay = 15 * time.Second
 )
 
 // Engine runs the sync for one database.
@@ -61,6 +64,7 @@ type Engine struct {
 	lastErr   string
 	oversize  []string
 	signingIn *DeviceCode
+	applied   int64 // pages that changed local data, so screens know to reload
 }
 
 // New prepares the database (tables and triggers) and loads the stored account.
@@ -106,6 +110,11 @@ func or(a, b string) string {
 
 // Run syncs every minute and shortly after each Kick until ctx ends.
 func (e *Engine) Run(ctx context.Context) {
+	select {
+	case <-ctx.Done():
+		return
+	case <-time.After(startDelay):
+	}
 	t := time.NewTicker(interval)
 	defer t.Stop()
 	e.Kick()
@@ -272,8 +281,13 @@ func (e *Engine) pull(ctx context.Context, token string, id identity) error {
 		if err != nil {
 			return err
 		}
-		if applied && e.onApplied != nil {
-			e.onApplied()
+		if applied {
+			e.stMu.Lock()
+			e.applied++
+			e.stMu.Unlock()
+			if e.onApplied != nil {
+				e.onApplied()
+			}
 		}
 		if len(docs) < pageSize {
 			return nil

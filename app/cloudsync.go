@@ -11,6 +11,7 @@ import (
 	"flag"
 	"net/http"
 	"os"
+	"sync/atomic"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -21,8 +22,10 @@ import (
 var (
 	syncConfigFile string
 	localToken     string
-	cloudSync      *cloudsync.Engine // nil when sync is off
+	cloudSyncPtr   atomic.Pointer[cloudsync.Engine] // nil while sync is off or still starting
 )
+
+func syncEngine() *cloudsync.Engine { return cloudSyncPtr.Load() }
 
 func init() {
 	flag.StringVar(&syncConfigFile, "sync-config", "", "JSON file with the Firebase settings that turn on cloud sync (default empty - sync off)")
@@ -54,14 +57,30 @@ func (app *application) startCloudSync() {
 			app.timeFieldsAutoFormat = s.TimeFieldsAutoFormat
 		}
 	}
-	e, err := cloudsync.New(context.Background(), app.db.DB, app.config.db.dsn+".sync-account.json", cfg, app.infoLog.Printf, onApplied)
-	if err != nil {
-		app.errorLog.Printf("cloud sync: %v\n", err)
+	start := func() error {
+		e, err := cloudsync.New(context.Background(), app.db.DB, app.config.db.dsn+".sync-account.json", cfg, app.infoLog.Printf, onApplied)
+		if err != nil {
+			return err
+		}
+		cloudSyncPtr.Store(e)
+		app.infoLog.Printf("cloud sync on as %q\n", cfg.DeviceName)
+		go e.Run(context.Background())
+		return nil
+	}
+	// Called before upstream's background distance cache starts: that cache
+	// keeps a read open while it reads more, so a schema change queued between
+	// them stalls both until the busy timeout. If setting up still fails, it is
+	// tried again in the background instead of leaving sync off.
+	if err = start(); err == nil {
 		return
 	}
-	cloudSync = e
-	go e.Run(context.Background())
-	app.infoLog.Printf("cloud sync on as %q\n", cfg.DeviceName)
+	go func() {
+		for wait := 5 * time.Second; err != nil; wait = min(2*wait, 5*time.Minute) {
+			app.errorLog.Printf("cloud sync: %v (trying again in %v)\n", err, wait)
+			time.Sleep(wait)
+			err = start()
+		}
+	}()
 }
 
 // cloudSyncMiddleware checks the Android app's local token and asks for a
@@ -73,8 +92,8 @@ func (app *application) cloudSyncMiddleware(next http.Handler) http.Handler {
 			return
 		}
 		next.ServeHTTP(w, r)
-		if cloudSync != nil && r.Method != http.MethodGet && r.Method != http.MethodOptions {
-			cloudSync.Kick()
+		if e := syncEngine(); e != nil && r.Method != http.MethodGet && r.Method != http.MethodOptions {
+			e.Kick()
 		}
 	})
 }
@@ -91,15 +110,17 @@ func (app *application) cloudSyncRoutes(r chi.Router) {
 	})
 }
 
-func syncOff(w http.ResponseWriter) bool {
-	if cloudSync == nil {
+// syncOn returns the engine, or answers 404 when sync is off or still starting.
+func syncOn(w http.ResponseWriter) *cloudsync.Engine {
+	e := syncEngine()
+	if e == nil {
 		http.Error(w, "cloud sync is not configured", http.StatusNotFound)
-		return true
 	}
-	return false
+	return e
 }
 
 func (app *application) HandlerApiSyncStatus(w http.ResponseWriter, r *http.Request) {
+	cloudSync := syncEngine()
 	if cloudSync == nil {
 		app.writeJSON(w, http.StatusOK, map[string]bool{"enabled": false})
 		return
@@ -116,7 +137,8 @@ func (app *application) HandlerApiSyncStatus(w http.ResponseWriter, r *http.Requ
 }
 
 func (app *application) HandlerApiSyncSignIn(w http.ResponseWriter, r *http.Request) {
-	if syncOff(w) {
+	cloudSync := syncOn(w)
+	if cloudSync == nil {
 		return
 	}
 	var req struct {
@@ -134,7 +156,8 @@ func (app *application) HandlerApiSyncSignIn(w http.ResponseWriter, r *http.Requ
 }
 
 func (app *application) HandlerApiSyncDeviceSignIn(w http.ResponseWriter, r *http.Request) {
-	if syncOff(w) {
+	cloudSync := syncOn(w)
+	if cloudSync == nil {
 		return
 	}
 	dc, err := cloudSync.StartDeviceSignIn(r.Context())
@@ -146,7 +169,8 @@ func (app *application) HandlerApiSyncDeviceSignIn(w http.ResponseWriter, r *htt
 }
 
 func (app *application) HandlerApiSyncSignOut(w http.ResponseWriter, r *http.Request) {
-	if syncOff(w) {
+	cloudSync := syncOn(w)
+	if cloudSync == nil {
 		return
 	}
 	if err := cloudSync.SignOut(r.Context()); err != nil {
@@ -157,7 +181,8 @@ func (app *application) HandlerApiSyncSignOut(w http.ResponseWriter, r *http.Req
 }
 
 func (app *application) HandlerApiSyncNow(w http.ResponseWriter, r *http.Request) {
-	if syncOff(w) {
+	cloudSync := syncOn(w)
+	if cloudSync == nil {
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
@@ -170,7 +195,8 @@ func (app *application) HandlerApiSyncNow(w http.ResponseWriter, r *http.Request
 }
 
 func (app *application) HandlerApiSyncConflicts(w http.ResponseWriter, r *http.Request) {
-	if syncOff(w) {
+	cloudSync := syncOn(w)
+	if cloudSync == nil {
 		return
 	}
 	list, err := cloudSync.Conflicts(r.Context())
@@ -182,7 +208,8 @@ func (app *application) HandlerApiSyncConflicts(w http.ResponseWriter, r *http.R
 }
 
 func (app *application) HandlerApiSyncResolve(w http.ResponseWriter, r *http.Request) {
-	if syncOff(w) {
+	cloudSync := syncOn(w)
+	if cloudSync == nil {
 		return
 	}
 	var req struct {

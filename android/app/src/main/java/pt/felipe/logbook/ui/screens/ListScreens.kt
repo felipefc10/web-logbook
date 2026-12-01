@@ -45,7 +45,7 @@ fun AircraftsScreen() {
         }
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             if (tab == 0) items(aircrafts, key = { it.str("reg") }) { a ->
-                ListRow(a.str("reg"), "${a.str("model")} · ${a.str("category")}", formatTime(a.int("total_time"), tf, true)) { editAircraft = a }
+                ListRow(a.str("reg"), dot(a.str("model"), a.str("category")), formatTime(a.int("total_time"), tf, true)) { editAircraft = a }
             } else items(models, key = { it.str("model") }) { m ->
                 ListRow(m.str("model"), m.str("category"), formatTime(m.int("total_time"), tf, true)) { editModel = m }
             }
@@ -141,11 +141,11 @@ fun AirportsScreen() {
         }
         Section("Custom airports") {
             if (custom.isEmpty()) Text("None", style = MaterialTheme.typography.bodySmall)
-            custom.forEach { a -> ListRow(a.str("icao"), "${a.str("name")} · ${a.str("city")} ${a.str("country")}") { edit = a } }
+            custom.forEach { a -> ListRow(a.str("icao"), dot(a.str("name"), "${a.str("city")} ${a.str("country")}")) { edit = a } }
         }
         Section("Search") {
             TextInput("ICAO, IATA, name or city", query, { query = it })
-            results.forEach { a -> ListRow("${a.str("icao")} ${a.str("iata")}", "${a.str("name")} · ${a.str("city")}, ${a.str("country")}", "%.4f, %.4f".format(a.double("lat"), a.double("lon"))) {} }
+            results.forEach { a -> ListRow("${a.str("icao")} ${a.str("iata")}", dot(a.str("name"), listOf(a.str("city"), a.str("country")).filter { it.isNotBlank() }.joinToString(", ")), "%.4f, %.4f".format(a.double("lat"), a.double("lon"))) {} }
         }
     }
     edit?.let { a0 ->
@@ -187,7 +187,7 @@ fun PersonsScreen() {
     Page("Persons", fab = { FloatingActionButton({ edit = jsonOf("uuid" to "", "first_name" to "", "middle_name" to "", "last_name" to "", "phone" to "", "email" to "", "remarks" to "") }) {
         Icon(Icons.Outlined.PersonAdd, "New person") } }) {
         if (list.isEmpty()) Text("No persons yet.")
-        list.sortedBy { personName(it) }.forEach { p -> ListRow(personName(p), listOf(p.str("email"), p.str("phone")).filter { it.isNotBlank() }.joinToString(" · ")) { nav.go("person/${p.str("uuid")}") } }
+        list.sortedBy { personName(it) }.forEach { p -> ListRow(personName(p), dot(p.str("email"), p.str("phone"))) { nav.go("person/${p.str("uuid")}") } }
     }
     edit?.let { PersonDialog(it, { edit = null }) { scope.act { load() } } }
 }
@@ -234,7 +234,7 @@ fun PersonScreen(id: String) {
         Section("Flights (${logs.size})") {
             logs.forEach { l ->
                 ListRow("${formatDate(l.str("date"), Store.dateFormat)} ${l.str("departure")}-${l.str("arrival")}".trim(),
-                    "${l.str("aircraft.model")} ${l.str("aircraft.reg_name")} ${l.str("sim_type")} · ${l.str("role")}", l.str("total_time")) {
+                    dot("${l.str("aircraft.model")} ${l.str("aircraft.reg_name")} ${l.str("sim_type")}", l.str("role")), l.str("total_time")) {
                     nav.go("flight/${l.str("log_uuid")}")
                 }
             }
@@ -283,3 +283,6 @@ fun AttachmentsScreen() {
         }
     }
 }
+
+/** Non-empty parts joined with " · ", so a missing value leaves no stray dot. */
+fun dot(vararg parts: String) = parts.map { it.trim() }.filter { it.isNotEmpty() }.joinToString(" · ")
