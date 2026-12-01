@@ -19,12 +19,18 @@ build() { # abi goarch clang-prefix [extra go flags]
   CGO_ENABLED=1 GOOS=android GOARCH="$2" CC="$BIN/$3-linux-android26-clang$EXT" \
     go build -trimpath -ldflags="-s -w" ${4:-} -o "$OUT/$1/libwebengine.so" ./app
 }
-build arm64-v8a arm64 aarch64
-# The x86_64 build is for the emulator only; see emulator-syscalls.py.
-LIBC=$(go list -m -f '{{.Dir}}' modernc.org/libc)
-PY=$(command -v python3 || command -v python)
-MODFILE=$("$PY" android/emulator-syscalls.py "$LIBC" "$PWD/go.mod" "$(mktemp -d)")
-build x86_64 amd64 x86_64 "-modfile=$MODFILE"
+# ABIS picks what to build: the phone (arm64-v8a) and, for the emulator, x86_64.
+# Release builds use ABIS=arm64-v8a so the APK carries no emulator engine.
+ABIS="${ABIS:-arm64-v8a x86_64}"
+case " $ABIS " in *" arm64-v8a "*) build arm64-v8a arm64 aarch64 ;; esac
+case " $ABIS " in *" x86_64 "*)
+  # The x86_64 build is for the emulator only; see emulator-syscalls.py.
+  LIBC=$(go list -m -f '{{.Dir}}' modernc.org/libc)
+  PY=$(command -v python3 || command -v python)
+  MODFILE=$("$PY" android/emulator-syscalls.py "$LIBC" "$PWD/go.mod" "$(mktemp -d)")
+  build x86_64 amd64 x86_64 "-modfile=$MODFILE"
+  ;;
+esac
 
 # Seed database: start the engine once on this machine so it downloads the
 # airports, then keep the file. No sync settings, so it carries no account.
