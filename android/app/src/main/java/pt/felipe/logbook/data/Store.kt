@@ -1,0 +1,111 @@
+package pt.felipe.logbook.data
+
+import android.content.Context
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import pt.felipe.logbook.engine.Api
+import pt.felipe.logbook.engine.Engine
+import pt.felipe.logbook.engine.bool
+import pt.felipe.logbook.engine.int
+import pt.felipe.logbook.engine.list
+import pt.felipe.logbook.engine.long
+import pt.felipe.logbook.engine.str
+
+/**
+ * Data shared by the screens, loaded from the engine like the web UI's cached
+ * queries: the whole logbook, settings, custom fields and aircraft. Screens
+ * call [refresh] after a change, the way the web UI invalidates its queries.
+ */
+object Store {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    lateinit var appContext: Context
+
+    val settings = MutableStateFlow(JsonObject(emptyMap()))
+    val flights = MutableStateFlow<List<JsonObject>>(emptyList())
+    val customFields = MutableStateFlow<List<JsonObject>>(emptyList())
+    val aircrafts = MutableStateFlow<List<JsonObject>>(emptyList())
+    val models = MutableStateFlow<List<JsonObject>>(emptyList())
+    private val _sync = MutableStateFlow<JsonElement?>(null)
+    val sync: StateFlow<JsonElement?> = _sync.asStateFlow()
+    val error = MutableStateFlow<String?>(null)
+    val ready = MutableStateFlow(false)
+
+    suspend fun api(): Api = Engine.ensure(appContext)
+
+    fun start(ctx: Context) {
+        appContext = ctx.applicationContext
+        scope.launch {
+            runCatching { api() }.onFailure { error.value = it.message; return@launch }
+            refresh()
+            ready.value = true
+            var lastSync = 0L
+            while (true) {
+                // While the app is open the sync chip stays current, and data
+                // that arrived from the cloud shows up without a manual refresh.
+                runCatching {
+                    val s = api().get("/api/sync/status")
+                    _sync.value = s
+                    val last = s.long("last_sync")
+                    if (last != lastSync) {
+                        if (lastSync != 0L) refresh()
+                        lastSync = last
+                    }
+                }
+                delay(4000)
+            }
+        }
+    }
+
+    suspend fun refresh() {
+        runCatching {
+            val a = api()
+            settings.value = a.get("/api/settings/list") as? JsonObject ?: JsonObject(emptyMap())
+            flights.value = a.get("/api/logbook/data").list.filterIsInstance<JsonObject>()
+            customFields.value = a.get("/api/custom-fields/list").list.filterIsInstance<JsonObject>()
+            aircrafts.value = a.get("/api/aircraft/list").list.filterIsInstance<JsonObject>()
+            models.value = a.get("/api/aircraft/models-categories").list.filterIsInstance<JsonObject>()
+        }.onFailure { error.value = it.message }
+    }
+
+    fun refreshAsync() = scope.launch { refresh() }
+
+    // Settings shortcuts used everywhere.
+    val timeFormat: Int get() = settings.value.int("time_fields_auto_format").let { if (it == 0) 2 else it } // unset = H:MM, as upstream
+    val dateFormat: String get() = settings.value.str("date_fields_format").ifBlank { "DD/MM/YYYY" }
+    val selfPic: String get() = settings.value.str("self_pic_label").ifBlank { "Self" }
+
+    /** Field label: the owner's custom names when enabled, else upstream's defaults. */
+    fun fieldName(id: String, section: String = "table"): String {
+        val s = settings.value
+        if (s.bool("enable_custom_names")) {
+            s.str("standard_fields_headers.$id").takeIf { it.isNotBlank() }?.let { return it }
+            return id
+        }
+        return (if (section == "flightRecord") DEFAULT_NAMES_RECORD else DEFAULT_NAMES_TABLE)[id] ?: id
+    }
+
+    fun fieldNameF(id: String) = fieldName(id, "flightRecord")
+
+    private val DEFAULT_NAMES_TABLE = mapOf(
+        "date" to "Date", "departure" to "Departure", "dep_place" to "Place", "dep_time" to "Time",
+        "arrival" to "Arrival", "arr_place" to "Place", "arr_time" to "Time", "aircraft" to "Aircraft",
+        "model" to "Type", "reg" to "Reg", "spt" to "Single Pilot", "se" to "SE", "me" to "ME", "mcc" to "MCC",
+        "total" to "Total", "pic_name" to "PIC Name", "landings" to "Landings", "land_day" to "Day",
+        "land_night" to "Night", "oct" to "Operational Condition Time", "night" to "Night", "ifr" to "IFR",
+        "pft" to "Pilot Function Time", "pic" to "PIC", "cop" to "COP", "dual" to "Dual", "instr" to "Instr",
+        "cc" to "XC Time", "fstd" to "FSTD Session", "sim_type" to "Type", "sim_time" to "Time",
+        "remarks" to "Remarks", "tags" to "Tags",
+    )
+    private val DEFAULT_NAMES_RECORD = DEFAULT_NAMES_TABLE + mapOf(
+        "reg" to "Registration", "se" to "Single Engine", "me" to "Multi Engine", "total" to "Total Time",
+        "cop" to "Co Pilot", "instr" to "Instructor", "fstd" to "Simulator",
+    )
+}

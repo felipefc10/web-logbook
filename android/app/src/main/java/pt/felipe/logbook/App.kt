@@ -1,0 +1,69 @@
+package pt.felipe.logbook
+
+import android.app.Application
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.Network
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.ProcessLifecycleOwner
+import androidx.work.Constraints
+import androidx.work.CoroutineWorker
+import androidx.work.ExistingWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkManager
+import androidx.work.WorkerParameters
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import pt.felipe.logbook.engine.Engine
+import pt.felipe.logbook.engine.int
+import java.util.concurrent.TimeUnit
+
+class App : Application() {
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    override fun onCreate() {
+        super.onCreate()
+        scope.launch { runCatching { Engine.ensure(this@App) } }
+
+        // Back online while the app is open: sync at once.
+        getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) {
+                scope.launch { runCatching { Engine.api?.post("/api/sync/now") } }
+            }
+        })
+
+        // Leaving the app with changes not yet in the cloud: a background job
+        // sends them as soon as there is a connection, even if the app is
+        // never opened again.
+        ProcessLifecycleOwner.get().lifecycle.addObserver(object : DefaultLifecycleObserver {
+            override fun onStop(owner: LifecycleOwner) {
+                scope.launch {
+                    val pending = runCatching { Engine.api?.get("/api/sync/status").int("pending") }.getOrNull() ?: 1
+                    if (pending > 0) SyncWorker.schedule(this@App)
+                }
+            }
+        })
+    }
+}
+
+class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
+    override suspend fun doWork(): Result = runCatching {
+        val api = Engine.ensure(applicationContext)
+        api.post("/api/sync/now")
+        if (api.get("/api/sync/status").int("pending") > 0) Result.retry() else Result.success()
+    }.getOrElse { Result.retry() }
+
+    companion object {
+        fun schedule(ctx: Context) {
+            val req = OneTimeWorkRequestBuilder<SyncWorker>()
+                .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+                .setBackoffCriteria(androidx.work.BackoffPolicy.EXPONENTIAL, 1, TimeUnit.MINUTES)
+                .build()
+            WorkManager.getInstance(ctx).enqueueUniqueWork("sync", ExistingWorkPolicy.REPLACE, req)
+        }
+    }
+}

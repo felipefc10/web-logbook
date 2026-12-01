@@ -20,7 +20,7 @@ type Row map[string]any
 
 // localOnlySettings are the keys of the settings JSON that stay on each
 // instance: every instance keeps its own login.
-var localOnlySettings = []string{"auth_enabled", "login", "password", "secret_key"}
+var localOnlySettings = []string{"auth_enabled", "login", "password", "hash", "secret_key"}
 
 func normalize(v any) any {
 	switch x := v.(type) {

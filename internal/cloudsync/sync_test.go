@@ -292,7 +292,7 @@ func TestCrashBetweenCloudWriteAndOutboxClear(t *testing.T) {
 func TestSettingsSyncButLoginStaysLocal(t *testing.T) {
 	uid := uuid.NewString()
 	ha, phone := newInst(t, uid, "Home Assistant"), newInst(t, uid, "Phone")
-	ha.exec(`UPDATE settings2 SET settings = json_set(settings, '$.owner_name', 'Pilot', '$.auth_enabled', json('true'), '$.login', 'ha-user') WHERE id = 0`)
+	ha.exec(`UPDATE settings2 SET settings = json_set(settings, '$.owner_name', 'Pilot', '$.auth_enabled', json('true'), '$.login', 'ha-user', '$.hash', 'ha-hash') WHERE id = 0`)
 	phone.exec(`UPDATE settings2 SET settings = json_set(settings, '$.login', 'phone-user') WHERE id = 0`)
 	syncAll(ha, phone)
 	var owner, login string
@@ -300,6 +300,11 @@ func TestSettingsSyncButLoginStaysLocal(t *testing.T) {
 	phone.db.QueryRow(`SELECT json_extract(settings, '$.owner_name'), json_extract(settings, '$.login'), json_extract(settings, '$.auth_enabled') FROM settings2 WHERE id = 0`).Scan(&owner, &login, &auth)
 	if owner != "Pilot" || login != "phone-user" || auth == int64(1) {
 		t.Fatalf("phone settings: owner %q login %q auth %v", owner, login, auth)
+	}
+	var hash any
+	phone.db.QueryRow(`SELECT json_extract(settings, '$.hash') FROM settings2 WHERE id = 0`).Scan(&hash)
+	if hash == "ha-hash" {
+		t.Fatal("the password hash left Home Assistant")
 	}
 }
 

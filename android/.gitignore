@@ -1,0 +1,7 @@
+.gradle/
+build/
+local.properties
+app/google-services.json
+app/src/main/jniLibs/
+app/src/main/assets/seed.sql
+.kotlin/
