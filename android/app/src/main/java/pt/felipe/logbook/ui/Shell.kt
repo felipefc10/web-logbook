@@ -1,5 +1,19 @@
 package pt.felipe.logbook.ui
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -103,11 +117,40 @@ private val NAV = listOf(
     ),
 )
 
-/** Sidebar on the unfolded screen: icons and text, icons only, or hidden. */
-enum class Sidebar { FULL, ICONS, HIDDEN }
+// Sidebar widths on the unfolded screen (dp). Dragging the handle below the midpoint between the
+// icon rail and the narrowest full sidebar snaps to icons only; dragging it nearly shut hides it.
+private const val RAIL = 72f
+private const val FULL_MIN = 180f
+private const val HIDE_BELOW = 36f
+private const val HANDLE = 16f
 
-/** Navigation plus the menu button: it opens the slide-out menu, or cycles the sidebar on a wide screen. */
-class Nav(val controller: NavHostController, val onMenu: () -> Unit, val sidebar: Sidebar?) {
+/** The width the sidebar shows for a dragged width: the icon rail, or a full sidebar between the
+ *  narrowest one and [max], the width that shows every title in full. */
+internal fun sidebarWidth(raw: Float, max: Float): Float =
+    if (raw < (RAIL + FULL_MIN) / 2) RAIL else raw.coerceIn(FULL_MIN, maxOf(max, FULL_MIN))
+
+/** The width (dp) at which the sidebar's header and every menu title fit without being cut,
+ *  from the real text sizes (so it follows the phone's font size). Paddings match [DrawerContent]
+ *  and Material's NavigationDrawerItem (16 start, 24 icon, 12 gap, 12 + 24 badge, 24 end). */
+@Composable
+private fun sidebarMax(): Float {
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    val title = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold)
+    val label = MaterialTheme.typography.labelLarge
+    return remember(density, title, label) {
+        fun w(text: String, style: TextStyle) = with(density) { measurer.measure(text, style).size.width.toDp().value }
+        val header = 16 + 24 + 10 + w("Web Logbook", title) + 48 + 48 + 4
+        val items = NAV.flatten().flatMap { item ->
+            listOf(8 + 16 + 24 + 12 + w(item.title, label) + (if (item.children.isEmpty()) 0 else 12 + 24) + 24 + 8) +
+                item.children.map { 24 + 16 + 24 + 12 + w(it.title, label) + 24 + 8 }
+        }
+        maxOf(header, items.max()) + 4
+    }
+}
+
+/** Navigation plus the page's menu button, shown when there is no sidebar on screen (it opens one). */
+class Nav(val controller: NavHostController, val onMenu: () -> Unit, val menuButton: Boolean) {
     fun go(route: String) = controller.navigate(route) { launchSingleTop = true }
     fun back() { if (!controller.popBackStack()) go("logbook") }
 }
@@ -122,15 +165,17 @@ fun Shell() {
     val wide = LocalConfiguration.current.screenWidthDp >= 840 // the Fold's inner screen
     val snack = remember { SnackbarHostState() }
     LaunchedEffect(Unit) { Toast.channel.receiveAsFlow().collect { snack.showSnackbar(it) } }
-    // On the unfolded screen the menu button cycles full -> icons -> hidden; the choice is remembered.
+    // On the unfolded screen the sidebar is resized with the handle on its edge and hidden with the
+    // button at its top; width and visibility are remembered.
     val prefs = LocalContext.current.getSharedPreferences("ui", 0)
-    var sidebar by remember { mutableStateOf(runCatching { Sidebar.valueOf(prefs.getString("sidebar", null)!!) }.getOrDefault(Sidebar.FULL)) }
-    val nav = remember(controller, wide, sidebar) {
-        if (wide) Nav(controller, {
-            sidebar = Sidebar.entries[(sidebar.ordinal + 1) % Sidebar.entries.size]
-            prefs.edit().putString("sidebar", sidebar.name).apply()
-        }, sidebar)
-        else Nav(controller, { scope.launch { drawer.open() } }, null)
+    var shown by remember { mutableStateOf(prefs.getBoolean("sidebar_shown", true)) }
+    val max = sidebarMax()
+    var width by remember { mutableFloatStateOf(prefs.getFloat("sidebar_width", Float.MAX_VALUE)) } // default: widest
+    var dragged by remember { mutableStateOf<Float?>(null) } // raw width while the handle is held
+    fun show(on: Boolean) { shown = on; prefs.edit().putBoolean("sidebar_shown", on).apply() }
+    val nav = remember(controller, wide, shown) {
+        if (wide) Nav(controller, { show(true) }, menuButton = !shown)
+        else Nav(controller, { scope.launch { drawer.open() } }, menuButton = true)
     }
 
     val content: @Composable () -> Unit = {
@@ -165,24 +210,70 @@ fun Shell() {
     }
 
     val current = controller.currentBackStackEntryAsState().value?.destination?.route ?: "logbook"
-    val sheet: @Composable () -> Unit = {
-        DrawerContent(current) { route ->
-            nav.go(route)
-            scope.launch { drawer.close() }
-        }
-    }
-    if (wide) when (sidebar) {
-        Sidebar.FULL -> PermanentNavigationDrawer(drawerContent = { PermanentDrawerSheet(Modifier.width(220.dp)) { sheet() } }) { content() }
-        Sidebar.ICONS -> Row {
-            IconRail(current, nav::go)
-            VerticalDivider()
+    if (wide && shown) {
+        val density = LocalDensity.current
+        val w = sidebarWidth(dragged ?: width, max)
+        Row {
+            Surface(Modifier.fillMaxHeight().width(w.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
+                Box(Modifier.systemBarsPadding()) {
+                    if (w <= RAIL) IconRail(current, nav::go) { show(false) }
+                    else DrawerContent(current, nav::go) { show(false) }
+                }
+            }
+            ResizeHandle(
+                // The handle moves with the finger, so the width follows the finger's place on screen
+                // (the sidebar starts at the window's left edge), less half the handle.
+                onDrag = { x -> dragged = with(density) { x.toDp().value } - HANDLE / 2 },
+                onEnd = {
+                    val raw = dragged ?: width
+                    dragged = null
+                    if (raw < HIDE_BELOW) show(false)
+                    else { width = sidebarWidth(raw, max); prefs.edit().putFloat("sidebar_width", width).apply() }
+                },
+            )
             Box(Modifier.weight(1f)) { content() }
         }
-        Sidebar.HIDDEN -> content()
+    } else if (wide) {
+        content()
     } else {
-        ModalNavigationDrawer(drawerContent = { ModalDrawerSheet(Modifier.width(280.dp)) { sheet() } }, drawerState = drawer) { content() }
+        ModalNavigationDrawer(drawerContent = {
+            ModalDrawerSheet(Modifier.width(280.dp)) {
+                DrawerContent(current, { route -> nav.go(route); scope.launch { drawer.close() } }, onHide = null)
+            }
+        }, drawerState = drawer) { content() }
     }
 }
+
+/** The sidebar's edge: a line with a grip in the middle, dragged sideways to resize the sidebar.
+ *  [onDrag] gets the finger's x in window pixels. */
+@Composable
+private fun ResizeHandle(onDrag: (Float) -> Unit, onEnd: () -> Unit) {
+    var left by remember { mutableFloatStateOf(0f) }
+    val drag by rememberUpdatedState(onDrag)
+    val end by rememberUpdatedState(onEnd)
+    Box(
+        Modifier.fillMaxHeight().width(HANDLE.dp)
+            .onGloballyPositioned { left = it.positionInWindow().x }
+            .pointerInput(Unit) {
+                detectHorizontalDragGestures(onDragEnd = { end() }, onDragCancel = { end() }) { change, _ ->
+                    change.consume()
+                    drag(left + change.position.x)
+                }
+            }
+            .semantics { contentDescription = "Resize menu" },
+    ) {
+        VerticalDivider(Modifier.align(Alignment.Center))
+        androidx.compose.foundation.layout.Box(
+            Modifier.align(Alignment.Center).size(6.dp, 48.dp)
+                .background(MaterialTheme.colorScheme.outline, RoundedCornerShape(3.dp)),
+        )
+    }
+}
+
+/** The hide button at the top of the sidebar. */
+@Composable
+private fun HideButton(onHide: () -> Unit) =
+    IconButton(onHide) { Icon(Icons.AutoMirrored.Outlined.MenuOpen, "Hide menu") }
 
 @Composable
 private fun Box(modifier: Modifier, content: @Composable androidx.compose.foundation.layout.BoxScope.() -> Unit) =
@@ -191,10 +282,12 @@ private fun Box(modifier: Modifier, content: @Composable androidx.compose.founda
 /** The sidebar as icons only: every page, sub-pages included, with its name for TalkBack and on long press. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun IconRail(current: String, onPick: (String) -> Unit) {
+private fun IconRail(current: String, onPick: (String) -> Unit, onHide: () -> Unit) {
     val conflicts = Store.sync.collectAsState().value.int("conflicts")
-    Column(Modifier.fillMaxHeight().systemBarsPadding().width(64.dp).verticalScroll(rememberScrollState()).padding(vertical = 8.dp),
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally) {
+        HideButton(onHide)
+        HorizontalDivider(Modifier.padding(vertical = 6.dp, horizontal = 12.dp))
         NAV.forEachIndexed { gi, group ->
             if (gi > 0) HorizontalDivider(Modifier.padding(vertical = 6.dp, horizontal = 12.dp))
             group.flatMap { it.children.ifEmpty { listOf(it) } }.forEach { item ->
@@ -212,19 +305,20 @@ private fun IconRail(current: String, onPick: (String) -> Unit) {
 }
 
 @Composable
-private fun DrawerContent(current: String, onPick: (String) -> Unit) {
+private fun DrawerContent(current: String, onPick: (String) -> Unit, onHide: (() -> Unit)?) {
     val ctx = LocalContext.current
     val conflicts = Store.sync.collectAsState().value.int("conflicts")
     Column(Modifier.verticalScroll(rememberScrollState()).padding(vertical = 8.dp)) {
-        Row(Modifier.padding(16.dp, 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Outlined.AutoStories, null, tint = MaterialTheme.colorScheme.primary)
             Spacer(Modifier.width(10.dp))
-            Text("Web Logbook", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-            Spacer(Modifier.weight(1f))
+            Text("Web Logbook", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
+                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             val dark = ThemeMode.dark.value ?: androidx.compose.foundation.isSystemInDarkTheme()
             IconButton({ ThemeMode.toggle(ctx, dark) }) {
                 Icon(if (dark) Icons.Outlined.LightMode else Icons.Outlined.DarkMode, "Theme")
             }
+            onHide?.let { HideButton(it) }
         }
         var open by remember { mutableStateOf(setOf(current.substringBefore('/'))) }
         NAV.forEachIndexed { gi, group ->
@@ -282,13 +376,7 @@ fun Page(
                 title = { Text(title, maxLines = 1) },
                 navigationIcon = {
                     if (back) IconButton(nav::back) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") }
-                    else IconButton(nav.onMenu) {
-                        when (nav.sidebar) {
-                            Sidebar.FULL -> Icon(Icons.AutoMirrored.Outlined.MenuOpen, "Show icons only")
-                            Sidebar.ICONS -> Icon(Icons.AutoMirrored.Outlined.MenuOpen, "Hide menu")
-                            else -> Icon(Icons.Outlined.Menu, "Menu")
-                        }
-                    }
+                    else if (nav.menuButton) IconButton(nav.onMenu) { Icon(Icons.Outlined.Menu, "Menu") }
                 },
                 actions = { actions(); SyncChip() },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
