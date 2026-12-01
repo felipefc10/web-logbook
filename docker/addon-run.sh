@@ -24,6 +24,12 @@ fi
 
 if [ ! -f "$CERT" ]; then
     echo "[INFO] Creating a self-signed certificate that Android accepts as a user CA"
+    SAN="DNS:homeassistant, DNS:homeassistant.local"
+    if [ -f "$OPTIONS" ]; then
+        for h in $(jq -r '.cert_hosts // ""' "$OPTIONS" | tr ',' ' '); do
+            if echo "$h" | grep -Eq '^[0-9.]+$|:'; then SAN="$SAN, IP:$h"; else SAN="$SAN, DNS:$h"; fi
+        done
+    fi
     cat > /tmp/openssl.cnf <<EOF
 [req]
 distinguished_name = dn
@@ -35,7 +41,7 @@ CN = homeassistant.local
 basicConstraints = critical, CA:TRUE
 keyUsage = critical, digitalSignature, keyEncipherment, keyCertSign
 extendedKeyUsage = serverAuth
-subjectAltName = DNS:homeassistant, DNS:homeassistant.local, IP:192.168.31.65
+subjectAltName = $SAN
 EOF
     openssl req -x509 -nodes -days 3650 -newkey rsa:2048 -keyout "$KEY" -out "$CERT" -config /tmp/openssl.cnf
 fi
