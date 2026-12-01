@@ -33,11 +33,15 @@ class Api(private val base: String, private val token: String) {
     suspend fun bytes(path: String, method: String = "GET", body: JsonElement? = null): ByteArray =
         execute(request(method, path, body?.let { jsonBody(it) })).bytes
 
-    suspend fun upload(path: String, fields: Map<String, String>, fileField: String, fileName: String, data: ByteArray, mime: String): JsonElement {
+    /** A multipart form, as the web UI posts attachments and license records; the file is optional. */
+    suspend fun upload(
+        path: String, fields: Map<String, String>, fileField: String, fileName: String? = null,
+        data: ByteArray? = null, mime: String = "application/octet-stream", method: String = "POST",
+    ): JsonElement {
         val b = MultipartBody.Builder().setType(MultipartBody.FORM)
         fields.forEach { (k, v) -> b.addFormDataPart(k, v) }
-        b.addFormDataPart(fileField, fileName, data.toRequestBody(mime.toMediaType()))
-        return parse(execute(request("POST", path, b.build())).bytes)
+        if (data != null) b.addFormDataPart(fileField, fileName ?: "file", data.toRequestBody(mime.toMediaType()))
+        return parse(execute(request(method, path, b.build())).bytes)
     }
 
     private suspend fun call(method: String, path: String, body: JsonElement?): JsonElement =
