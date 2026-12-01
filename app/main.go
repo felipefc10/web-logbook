@@ -216,6 +216,8 @@ func main() {
 		}
 	}
 
+	app.startCloudSync()
+
 	// main app
 	err = app.serve()
 	if err == http.ErrServerClosed {

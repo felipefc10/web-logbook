@@ -21,6 +21,8 @@ func (app *application) routes() *chi.Mux {
 		MaxAge:           300,
 	}))
 
+	r.Use(app.cloudSyncMiddleware)
+
 	r.Post("/api/login", app.HandlerLogin)
 
 	r.Route("/api", func(r chi.Router) {
@@ -28,6 +30,8 @@ func (app *application) routes() *chi.Mux {
 
 		// logout
 		r.Post("/logout", app.HandlerLogout)
+
+		app.cloudSyncRoutes(r)
 
 		// logbook
 		r.Route("/logbook", func(r chi.Router) {
