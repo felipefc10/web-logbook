@@ -2,6 +2,8 @@ package pt.felipe.logbook.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -17,6 +19,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.MenuOpen
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
@@ -100,7 +103,11 @@ private val NAV = listOf(
     ),
 )
 
-class Nav(val controller: NavHostController, val openDrawer: () -> Unit, val permanentDrawer: Boolean) {
+/** Sidebar on the unfolded screen: icons and text, icons only, or hidden. */
+enum class Sidebar { FULL, ICONS, HIDDEN }
+
+/** Navigation plus the menu button: it opens the slide-out menu, or cycles the sidebar on a wide screen. */
+class Nav(val controller: NavHostController, val onMenu: () -> Unit, val sidebar: Sidebar?) {
     fun go(route: String) = controller.navigate(route) { launchSingleTop = true }
     fun back() { if (!controller.popBackStack()) go("logbook") }
 }
@@ -115,7 +122,16 @@ fun Shell() {
     val wide = LocalConfiguration.current.screenWidthDp >= 840 // the Fold's inner screen
     val snack = remember { SnackbarHostState() }
     LaunchedEffect(Unit) { Toast.channel.receiveAsFlow().collect { snack.showSnackbar(it) } }
-    val nav = remember(controller, wide) { Nav(controller, { scope.launch { drawer.open() } }, wide) }
+    // On the unfolded screen the menu button cycles full -> icons -> hidden; the choice is remembered.
+    val prefs = LocalContext.current.getSharedPreferences("ui", 0)
+    var sidebar by remember { mutableStateOf(runCatching { Sidebar.valueOf(prefs.getString("sidebar", null)!!) }.getOrDefault(Sidebar.FULL)) }
+    val nav = remember(controller, wide, sidebar) {
+        if (wide) Nav(controller, {
+            sidebar = Sidebar.entries[(sidebar.ordinal + 1) % Sidebar.entries.size]
+            prefs.edit().putString("sidebar", sidebar.name).apply()
+        }, sidebar)
+        else Nav(controller, { scope.launch { drawer.open() } }, null)
+    }
 
     val content: @Composable () -> Unit = {
         CompositionLocalProvider(LocalNav provides nav) {
@@ -155,8 +171,14 @@ fun Shell() {
             scope.launch { drawer.close() }
         }
     }
-    if (wide) {
-        PermanentNavigationDrawer(drawerContent = { PermanentDrawerSheet(Modifier.width(220.dp)) { sheet() } }) { content() }
+    if (wide) when (sidebar) {
+        Sidebar.FULL -> PermanentNavigationDrawer(drawerContent = { PermanentDrawerSheet(Modifier.width(220.dp)) { sheet() } }) { content() }
+        Sidebar.ICONS -> Row {
+            IconRail(current, nav::go)
+            VerticalDivider()
+            Box(Modifier.weight(1f)) { content() }
+        }
+        Sidebar.HIDDEN -> content()
     } else {
         ModalNavigationDrawer(drawerContent = { ModalDrawerSheet(Modifier.width(280.dp)) { sheet() } }, drawerState = drawer) { content() }
     }
@@ -165,6 +187,29 @@ fun Shell() {
 @Composable
 private fun Box(modifier: Modifier, content: @Composable androidx.compose.foundation.layout.BoxScope.() -> Unit) =
     androidx.compose.foundation.layout.Box(modifier, content = content)
+
+/** The sidebar as icons only: every page, sub-pages included, with its name for TalkBack and on long press. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun IconRail(current: String, onPick: (String) -> Unit) {
+    val conflicts = Store.sync.collectAsState().value.int("conflicts")
+    Column(Modifier.fillMaxHeight().systemBarsPadding().width(64.dp).verticalScroll(rememberScrollState()).padding(vertical = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally) {
+        NAV.forEachIndexed { gi, group ->
+            if (gi > 0) HorizontalDivider(Modifier.padding(vertical = 6.dp, horizontal = 12.dp))
+            group.flatMap { it.children.ifEmpty { listOf(it) } }.forEach { item ->
+                val selected = current == item.route || (item.route == "logbook" && current.startsWith("flight")) ||
+                    (current.substringBefore('/') == item.route && item.children.isEmpty() && '/' !in item.route)
+                TooltipBox(TooltipDefaults.rememberPlainTooltipPositionProvider(), { PlainTooltip { Text(item.title) } }, rememberTooltipState()) {
+                    IconButton({ onPick(item.route) },
+                        colors = if (selected) IconButtonDefaults.filledTonalIconButtonColors() else IconButtonDefaults.iconButtonColors()) {
+                        BadgedBox({ if (item.route == "sync" && conflicts > 0) Badge { Text("$conflicts") } }) { Icon(item.icon, item.title) }
+                    }
+                }
+            }
+        }
+    }
+}
 
 @Composable
 private fun DrawerContent(current: String, onPick: (String) -> Unit) {
@@ -237,7 +282,13 @@ fun Page(
                 title = { Text(title, maxLines = 1) },
                 navigationIcon = {
                     if (back) IconButton(nav::back) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") }
-                    else if (!nav.permanentDrawer) IconButton(nav.openDrawer) { Icon(Icons.Outlined.Menu, "Menu") }
+                    else IconButton(nav.onMenu) {
+                        when (nav.sidebar) {
+                            Sidebar.FULL -> Icon(Icons.AutoMirrored.Outlined.MenuOpen, "Show icons only")
+                            Sidebar.ICONS -> Icon(Icons.AutoMirrored.Outlined.MenuOpen, "Hide menu")
+                            else -> Icon(Icons.Outlined.Menu, "Menu")
+                        }
+                    }
                 },
                 actions = { actions(); SyncChip() },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
