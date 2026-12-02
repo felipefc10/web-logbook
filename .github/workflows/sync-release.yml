@@ -2,12 +2,14 @@ name: Sync release
 
 # Fork addition. Push a tag like v5.0.2-sync1 (or run it by hand with a version)
 # to test, then publish:
-#   - felipefc10/web-logbook-sync:<tag without v> (+ latest) for the Home Assistant add-on
-#     (its config.yaml version is that same string, e.g. 5.0.2-sync1),
+#   - ghcr.io/felipefc10/web-logbook-sync:<tag without v> (+ latest) for the Home Assistant add-on
+#     (its config.yaml version is that same string, e.g. 5.0.2-sync1). Pushed with the run's own
+#     GITHUB_TOKEN: no registry account or token to keep. The package must be public once (package
+#     settings) so Home Assistant can pull it.
 #   - the signed Android APK as a GitHub release asset.
 #
-# Secrets: DOCKER_USER, DOCKER_PASS (Docker Hub), KEYSTORE_BASE64, KEYSTORE_PASSWORD
-# (private/signing/logbook.p12), GOOGLE_SERVICES_BASE64 (android/app/google-services.json).
+# Secrets: KEYSTORE_BASE64, KEYSTORE_PASSWORD (private/signing/logbook.p12),
+# GOOGLE_SERVICES_BASE64 (android/app/google-services.json).
 
 on:
   push:
@@ -20,6 +22,7 @@ on:
 
 permissions:
   contents: write
+  packages: write
 
 env:
   VERSION: ${{ inputs.version || github.ref_name }}
@@ -76,8 +79,9 @@ jobs:
       - uses: docker/setup-buildx-action@v3
       - uses: docker/login-action@v3
         with:
-          username: ${{ secrets.DOCKER_USER }}
-          password: ${{ secrets.DOCKER_PASS }}
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
       - uses: docker/build-push-action@v6
         with:
           context: .
@@ -85,8 +89,8 @@ jobs:
           platforms: linux/arm64
           push: true
           tags: |
-            ${{ secrets.DOCKER_USER }}/web-logbook-sync:${{ env.IMAGE_TAG }}
-            ${{ secrets.DOCKER_USER }}/web-logbook-sync:latest
+            ghcr.io/felipefc10/web-logbook-sync:${{ env.IMAGE_TAG }}
+            ghcr.io/felipefc10/web-logbook-sync:latest
 
   apk:
     needs: image # the tag exists by now when run by hand
@@ -129,4 +133,4 @@ jobs:
         run: |
           gh release create "$VERSION" "$RUNNER_TEMP/Logbook-$VERSION.apk" \
             --title "Logbook $VERSION" \
-            --notes "Android app and add-on image felipefc10/web-logbook-sync:${VERSION#v}, built from ${GITHUB_SHA::7}."
+            --notes "Android app and add-on image ghcr.io/felipefc10/web-logbook-sync:${VERSION#v}, built from ${GITHUB_SHA::7}."
