@@ -12,7 +12,9 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import kotlinx.serialization.json.JsonObject
+import kotlinx.coroutines.launch
 import pt.felipe.logbook.data.Store
+import pt.felipe.logbook.data.Updater
 import pt.felipe.logbook.data.today
 import pt.felipe.logbook.engine.*
 import pt.felipe.logbook.ui.*
@@ -80,6 +82,27 @@ fun SettingsScreen() {
                         repeat(cols - row.size) { Spacer(Modifier.weight(1f)) }
                     }
                 }
+        }
+        Section("App") {
+            val available by Updater.available.collectAsState()
+            val installing by Updater.installing.collectAsState()
+            var note by remember { mutableStateOf<String?>(null) }
+            Text("Version ${Updater.installed}", style = MaterialTheme.typography.bodySmall)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton({
+                    note = "Checking…"
+                    scope.launch {
+                        note = runCatching { Updater.check() }
+                            .fold({ if (it == null) "You have the latest version." else null }, { "Couldn't check (${it.message})." })
+                    }
+                }, enabled = installing == null) { Text("Check for updates") }
+                available?.let { r ->
+                    Button({ Updater.start(ctx, r) { Toast.show(it) } }, enabled = installing == null) {
+                        Text(installing?.let { "Downloading $it%" } ?: "Update to ${r.name}")
+                    }
+                }
+            }
+            note?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
         }
         Section("Database") {
             Text("A copy of the whole logbook database, to keep or to open on a computer.", style = MaterialTheme.typography.bodySmall)

@@ -64,6 +64,7 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import pt.felipe.logbook.data.Store
+import pt.felipe.logbook.data.Updater
 import pt.felipe.logbook.engine.int
 import pt.felipe.logbook.engine.long
 import pt.felipe.logbook.engine.str
@@ -165,6 +166,7 @@ fun Shell() {
     val wide = LocalConfiguration.current.screenWidthDp >= 840 // the Fold's inner screen
     val snack = remember { SnackbarHostState() }
     LaunchedEffect(Unit) { Toast.channel.receiveAsFlow().collect { snack.showSnackbar(it) } }
+    LaunchedEffect(Unit) { runCatching { Updater.check() } } // offline or GitHub busy: Settings can check again
     // On the unfolded screen the sidebar is resized with the handle on its edge and hidden with the
     // button at its top; width and visibility are remembered.
     val prefs = LocalContext.current.getSharedPreferences("ui", 0)
@@ -205,6 +207,7 @@ fun Shell() {
                     composable("sync") { SyncScreen() }
                 }
                 SnackbarHost(snack, Modifier.align(Alignment.BottomCenter).padding(16.dp))
+                UpdateAlert()
             }
         }
     }
@@ -242,6 +245,25 @@ fun Shell() {
             }
         }, drawerState = drawer) { content() }
     }
+}
+
+/** The alert when a newer version is out, once per version. "Later" keeps quiet until the next one;
+ *  Settings > App still offers it. */
+@Composable
+private fun UpdateAlert() {
+    val ctx = LocalContext.current
+    val prefs = ctx.getSharedPreferences("ui", 0)
+    val r = Updater.available.collectAsState().value ?: return
+    var seen by remember { mutableStateOf(prefs.getString("update_seen", "")) }
+    if (seen == r.tag) return
+    fun later() { prefs.edit().putString("update_seen", r.tag).apply(); seen = r.tag }
+    AlertDialog(
+        onDismissRequest = ::later,
+        title = { Text("A new version is out") },
+        text = { Text("Logbook ${r.name} is ready to install. Your flights and settings stay as they are.") },
+        confirmButton = { TextButton({ later(); Updater.start(ctx, r) { Toast.show(it) } }) { Text("Update") } },
+        dismissButton = { TextButton(::later) { Text("Later") } },
+    )
 }
 
 /** The sidebar's edge: a line with a grip in the middle, dragged sideways to resize the sidebar.
