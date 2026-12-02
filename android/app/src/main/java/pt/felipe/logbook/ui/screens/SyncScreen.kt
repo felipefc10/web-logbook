@@ -1,8 +1,6 @@
 package pt.felipe.logbook.ui.screens
 
 import androidx.compose.foundation.layout.*
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -23,8 +21,9 @@ import pt.felipe.logbook.ui.*
 import java.text.DateFormat
 import java.util.Date
 
+/** Cloud sync on the Settings page: account, status, "Sync now" and any conflicts to settle. */
 @Composable
-fun SyncScreen() {
+fun SyncSettings() {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val s = Store.sync.collectAsState().value
@@ -35,42 +34,40 @@ fun SyncScreen() {
     }
     LaunchedEffect(s.int("conflicts")) { loadConflicts() }
 
-    Page("Sync", actions = {
-        IconButton({ scope.act("Synced") { Store.api().post("/api/sync/now"); Store.refresh() } }) { Icon(Icons.Outlined.Sync, "Sync now") }
-    }) {
-        Section("Cloud sync") {
-            if (s.str("signed_in") == "true") {
-                Text("Signed in as ${s.str("email")}")
-                Text("Last sync: ${syncAge(s.long("last_sync"))}", style = MaterialTheme.typography.bodySmall)
-                Text("Waiting to upload: ${s.int("pending")}", style = MaterialTheme.typography.bodySmall)
-                if (s.str("last_error").isNotBlank()) Text("Last problem: ${s.str("last_error")}",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-                s.arr("oversize").takeIf { it.isNotEmpty() }?.let {
-                    Text("Too big for the cloud, kept on this phone only: ${it.size} record(s)", color = MaterialTheme.colorScheme.error)
-                }
+    Section("Cloud sync") {
+        if (s.str("signed_in") == "true") {
+            Text("Signed in as ${s.str("email")}")
+            Text("Last sync: ${syncAge(s.long("last_sync"))}", style = MaterialTheme.typography.bodySmall)
+            Text("Waiting to upload: ${s.int("pending")}", style = MaterialTheme.typography.bodySmall)
+            if (s.str("last_error").isNotBlank()) Text("Last problem: ${s.str("last_error")}",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+            s.arr("oversize").takeIf { it.isNotEmpty() }?.let {
+                Text("Too big for the cloud, kept on this phone only: ${it.size} record(s)", color = MaterialTheme.colorScheme.error)
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button({ scope.act("Synced") { Store.api().post("/api/sync/now"); Store.refresh() } }) { Text("Sync now") }
                 OutlinedButton({ confirmOut = true }) { Text("Sign out") }
-            } else {
-                Text("Flights are kept on this phone. Sign in with your Google account to copy them to the cloud and to Home Assistant.")
-                Button({
-                    scope.act("Signed in") {
-                        val option = GetSignInWithGoogleOption.Builder(BuildConfig.GOOGLE_WEB_CLIENT_ID).build()
-                        val result = CredentialManager.create(ctx).getCredential(ctx, GetCredentialRequest.Builder().addCredentialOption(option).build())
-                        val token = GoogleIdTokenCredential.createFrom(result.credential.data).idToken
-                        Store.api().post("/api/sync/signin", jsonOf("id_token" to token))
-                    }
-                }, enabled = BuildConfig.GOOGLE_WEB_CLIENT_ID.isNotEmpty()) { Text("Sign in with Google") }
-                if (BuildConfig.GOOGLE_WEB_CLIENT_ID.isEmpty()) Text("Google sign-in is not set up in this build yet (no web client in google-services.json).",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
             }
+        } else {
+            Text("Flights are kept on this phone. Sign in with your Google account to copy them to the cloud and to Home Assistant.")
+            Button({
+                scope.act("Signed in") {
+                    val option = GetSignInWithGoogleOption.Builder(BuildConfig.GOOGLE_WEB_CLIENT_ID).build()
+                    val result = CredentialManager.create(ctx).getCredential(ctx, GetCredentialRequest.Builder().addCredentialOption(option).build())
+                    val token = GoogleIdTokenCredential.createFrom(result.credential.data).idToken
+                    Store.api().post("/api/sync/signin", jsonOf("id_token" to token))
+                }
+            }, enabled = BuildConfig.GOOGLE_WEB_CLIENT_ID.isNotEmpty()) { Text("Sign in with Google") }
+            if (BuildConfig.GOOGLE_WEB_CLIENT_ID.isEmpty()) Text("Google sign-in is not set up in this build yet (no web client in google-services.json).",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
         }
-        if (conflicts.isNotEmpty()) Text("Conflicts", style = MaterialTheme.typography.titleLarge)
-        conflicts.forEach { c -> ConflictCard(c) { keep ->
-            scope.act("Conflict resolved") {
-                Store.api().post("/api/sync/conflicts/${c.str("uuid")}", jsonOf("keep" to keep))
-                Store.refresh(); loadConflicts()
-            }
-        } }
     }
+    conflicts.forEach { c -> ConflictCard(c) { keep ->
+        scope.act("Conflict resolved") {
+            Store.api().post("/api/sync/conflicts/${c.str("uuid")}", jsonOf("keep" to keep))
+            Store.refresh(); loadConflicts()
+        }
+    } }
     if (confirmOut) Confirm("Sign out", "Flights stay on this phone. Changes made while signed out go to the cloud after the next sign-in.",
         confirm = "Sign out", onConfirm = { scope.act("Signed out") { Store.api().post("/api/sync/signout") } }, onDismiss = { confirmOut = false })
 }
@@ -85,7 +82,7 @@ private fun ConflictCard(c: JsonObject, onKeep: (String) -> Unit) {
     val keys = (w.keys + l.keys).filter { it !in setOf("track", "signature", "document") }.sorted()
     val differs = keys.filter { w[it]?.toString() != l[it]?.toString() }
     fun at(ms: Long) = if (ms <= 1) "" else DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(ms))
-    Section(describe(c)) {
+    Section("Conflict: ${describe(c)}") {
         Text("Both ${c.str("winner_device")} and ${c.str("loser_device")} changed this before they synced. " +
             "The newer one (${c.str("winner_device")}) is in the logbook now.", style = MaterialTheme.typography.bodySmall)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

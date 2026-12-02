@@ -6,10 +6,12 @@ name: Sync release
 #     (its config.yaml version is that same string, e.g. 5.0.2-sync1). Pushed with the run's own
 #     GITHUB_TOKEN: no registry account or token to keep. The package must be public once (package
 #     settings) so Home Assistant can pull it.
-#   - the signed Android APK as a GitHub release asset.
+#   - the signed Android APK as a GitHub release asset (a backup copy), and to Firebase App
+#     Distribution, tester group "logbook": the phone installs and updates from there, as Compras does.
 #
 # Secrets: KEYSTORE_BASE64, KEYSTORE_PASSWORD (private/signing/logbook.p12),
-# GOOGLE_SERVICES_BASE64 (android/app/google-services.json).
+# GOOGLE_SERVICES_BASE64 (android/app/google-services.json), FIREBASE_TOKEN (from
+# `npx firebase-tools login:ci`; without it the App Distribution step is skipped).
 
 on:
   push:
@@ -95,6 +97,8 @@ jobs:
   apk:
     needs: image # the tag exists by now when run by hand
     runs-on: ubuntu-latest
+    env:
+      FIREBASE_TOKEN: ${{ secrets.FIREBASE_TOKEN }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -133,4 +137,15 @@ jobs:
         run: |
           gh release create "$VERSION" "$RUNNER_TEMP/Logbook-$VERSION.apk" \
             --title "Logbook $VERSION" \
-            --notes "Android app and add-on image ghcr.io/felipefc10/web-logbook-sync:${VERSION#v}, built from ${GITHUB_SHA::7}."
+            --notes "Android app and add-on image ghcr.io/felipefc10/web-logbook-sync:${VERSION#v}, built from ${GITHUB_SHA::7}. The phone gets the app through Firebase App Distribution."
+      - name: Warn that the phone won't see this build
+        if: env.FIREBASE_TOKEN == ''
+        run: echo "::warning::FIREBASE_TOKEN is not set, so this build is not in Firebase App Distribution and the phone's update check won't find it."
+      # Only the Google accounts in the "logbook" tester group can see or install the build.
+      - name: Send to the phone (Firebase App Distribution)
+        if: env.FIREBASE_TOKEN != ''
+        working-directory: android
+        run: |
+          APP_ID=$(jq -r '.client[0].client_info.mobilesdk_app_id' app/google-services.json)
+          npx -y firebase-tools@13 appdistribution:distribute "$RUNNER_TEMP/Logbook-$VERSION.apk" \
+            --app "$APP_ID" --groups logbook --release-notes "Logbook $VERSION"

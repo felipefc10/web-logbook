@@ -114,7 +114,6 @@ private val NAV = listOf(
     listOf(
         NavItem("settings", "Settings", Icons.Outlined.Settings),
         NavItem("fields-and-layout", "Fields & Layout", Icons.Outlined.PictureInPicture),
-        NavItem("sync", "Sync", Icons.Outlined.CloudSync),
     ),
 )
 
@@ -166,7 +165,7 @@ fun Shell() {
     val wide = LocalConfiguration.current.screenWidthDp >= 840 // the Fold's inner screen
     val snack = remember { SnackbarHostState() }
     LaunchedEffect(Unit) { Toast.channel.receiveAsFlow().collect { snack.showSnackbar(it) } }
-    LaunchedEffect(Unit) { runCatching { Updater.check() } } // offline or GitHub busy: Settings can check again
+    LaunchedEffect(Unit) { runCatching { Updater.check() } } // offline or not signed in yet: Settings can check again
     // On the unfolded screen the sidebar is resized with the handle on its edge and hidden with the
     // button at its top; width and visibility are remembered.
     val prefs = LocalContext.current.getSharedPreferences("ui", 0)
@@ -204,7 +203,6 @@ fun Shell() {
                     composable("import") { ImportScreen() }
                     composable("settings") { SettingsScreen() }
                     composable("fields-and-layout") { FieldsLayoutScreen() }
-                    composable("sync") { SyncScreen() }
                 }
                 SnackbarHost(snack, Modifier.align(Alignment.BottomCenter).padding(16.dp))
                 UpdateAlert()
@@ -254,14 +252,14 @@ private fun UpdateAlert() {
     val ctx = LocalContext.current
     val prefs = ctx.getSharedPreferences("ui", 0)
     val r = Updater.available.collectAsState().value ?: return
-    var seen by remember { mutableStateOf(prefs.getString("update_seen", "")) }
-    if (seen == r.tag) return
-    fun later() { prefs.edit().putString("update_seen", r.tag).apply(); seen = r.tag }
+    var seen by remember { mutableStateOf(prefs.getLong("update_seen_code", 0)) }
+    if (seen == r.code) return
+    fun later() { prefs.edit().putLong("update_seen_code", r.code).apply(); seen = r.code }
     AlertDialog(
         onDismissRequest = ::later,
         title = { Text("A new version is out") },
         text = { Text("Logbook ${r.name} is ready to install. Your flights and settings stay as they are.") },
-        confirmButton = { TextButton({ later(); Updater.start(ctx, r) { Toast.show(it) } }) { Text("Update") } },
+        confirmButton = { TextButton({ later(); Updater.start(ctx) { Toast.show(it) } }) { Text("Update") } },
         dismissButton = { TextButton(::later) { Text("Later") } },
     )
 }
@@ -318,7 +316,7 @@ private fun IconRail(current: String, onPick: (String) -> Unit, onHide: () -> Un
                 TooltipBox(TooltipDefaults.rememberPlainTooltipPositionProvider(), { PlainTooltip { Text(item.title) } }, rememberTooltipState()) {
                     IconButton({ onPick(item.route) },
                         colors = if (selected) IconButtonDefaults.filledTonalIconButtonColors() else IconButtonDefaults.iconButtonColors()) {
-                        BadgedBox({ if (item.route == "sync" && conflicts > 0) Badge { Text("$conflicts") } }) { Icon(item.icon, item.title) }
+                        BadgedBox({ if (item.route == "settings" && conflicts > 0) Badge { Text("$conflicts") } }) { Icon(item.icon, item.title) }
                     }
                 }
             }
@@ -350,7 +348,7 @@ private fun DrawerContent(current: String, onPick: (String) -> Unit, onHide: (()
                     NavigationDrawerItem(
                         label = { Text(item.title) },
                         icon = { Icon(item.icon, null) },
-                        badge = if (item.route == "sync" && conflicts > 0) ({ Badge { Text("$conflicts") } }) else null,
+                        badge = if (item.route == "settings" && conflicts > 0) ({ Badge { Text("$conflicts") } }) else null,
                         selected = current.startsWith(item.route) || (item.route == "logbook" && current.startsWith("flight")),
                         onClick = { onPick(item.route) },
                         modifier = Modifier.padding(horizontal = 8.dp).height(44.dp),
@@ -430,7 +428,7 @@ fun SyncChip() {
         else -> Triple("Synced", Color(0xFF1F7A1F), Icons.Outlined.CloudDone)
     }
     AssistChip(
-        onClick = { nav.go("sync") },
+        onClick = { nav.go("settings") },
         label = { Text(label, color = color) },
         leadingIcon = { Icon(icon, null, Modifier.size(18.dp), tint = color) },
         modifier = Modifier.padding(end = 8.dp),

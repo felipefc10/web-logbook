@@ -96,6 +96,58 @@ fun totalsByAircraft(flights: List<JsonObject>, byCategory: Boolean, models: Lis
     return acc.values.sortedBy { it.key.lowercase() }
 }
 
+/** The stats and map filters, as upstream's Filters panel (UIElements/Filters.jsx). Empty sets match everything. */
+data class StatsFilter(
+    val from: LocalDate,
+    val to: LocalDate,
+    val regs: Set<String> = emptySet(),
+    val types: Set<String> = emptySet(),
+    val categories: Set<String> = emptySet(),
+    val tags: Set<String> = emptySet(),
+    val tagsAll: Boolean = false,
+    val departures: Set<String> = emptySet(),
+    val departuresAll: Boolean = false,
+    val arrivals: Set<String> = emptySet(),
+    val arrivalsAll: Boolean = false,
+) {
+    /** How many filters besides the dates are set. */
+    val count get() = listOf(regs, types, categories, tags, departures, arrivals).count { it.isNotEmpty() }
+}
+
+/** Upstream's matchesValues: any (or, with [all], every) chosen value is among the comma-separated [value]. */
+internal fun matchesValues(value: String, chosen: Set<String>, all: Boolean = false): Boolean {
+    if (chosen.isEmpty()) return true
+    val values = value.split(',').map(String::trim).filter(String::isNotEmpty)
+    return if (all) chosen.all { it in values } else chosen.any { it in values }
+}
+
+/** The flights [f] accepts, with upstream's rules: types also match sim types, and a category matches
+ *  the aircraft registered in it, the types in it, or a sim of that type. */
+fun filterStats(flights: List<JsonObject>, f: StatsFilter, models: List<JsonObject>, aircrafts: List<JsonObject>): List<JsonObject> {
+    fun cats(o: JsonObject) = o.str("category").split(',').map(String::trim)
+    // For each chosen category: the registrations of the aircraft in it, and the types in it.
+    val byCategory = f.categories.associateWith { c ->
+        aircrafts.filter { c in cats(it) }.map { it.str("reg") }.toSet() to models.filter { c in cats(it) }.map { it.str("model") }.toSet()
+    }
+    return flights.filter { fl ->
+        val d = runCatching { LocalDate.parse(fl.str("date")) }.getOrNull() ?: return@filter false
+        val reg = fl.str("aircraft.reg_name")
+        val model = fl.str("aircraft.model")
+        val sim = fl.str("sim.type")
+        !d.isBefore(f.from) && !d.isAfter(f.to) &&
+            matchesValues(reg, f.regs) &&
+            (matchesValues(model, f.types) || matchesValues(sim, f.types)) &&
+            (f.categories.isEmpty() || byCategory.any { (c, members) ->
+                val (catRegs, catTypes) = members
+                // Upstream also lets a category without registered aircraft match every flight; not copied.
+                reg in catRegs || model in catTypes || sim in catTypes || c == sim
+            }) &&
+            matchesValues(fl.str("tags"), f.tags, f.tagsAll) &&
+            matchesValues(fl.str("departure.place"), f.departures, f.departuresAll) &&
+            matchesValues(fl.str("arrival.place"), f.arrivals, f.arrivalsAll)
+    }
+}
+
 /** Upstream's quick date ranges for the stats filters. */
 fun quickRanges(today: LocalDate = LocalDate.now()): List<Triple<String, LocalDate, LocalDate>> = listOf(
     Triple("Last 7 days", today.minusDays(7), today),

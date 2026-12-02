@@ -92,6 +92,10 @@ dependencies {
     implementation("androidx.work:work-runtime-ktx:2.10.0")
 
     implementation(platform("com.google.firebase:firebase-bom:33.7.0"))
+    // Updates through Firebase App Distribution, as in Compras (data/Update.kt)
+    implementation("com.google.firebase:firebase-appdistribution-api:16.0.0-beta21")
+    implementation("com.google.firebase:firebase-appdistribution:16.0.0-beta21")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.9.0")
     implementation("androidx.credentials:credentials:1.3.0")
     implementation("androidx.credentials:credentials-play-services-auth:1.3.0")
     implementation("com.google.android.libraries.identity.googleid:googleid:1.1.1")

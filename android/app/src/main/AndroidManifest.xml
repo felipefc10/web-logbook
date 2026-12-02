@@ -1,13 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
-    <!-- In-app updates from GitHub releases (data/Update.kt): install the APK, keep the download alive. -->
+    <!-- In-app updates through Firebase App Distribution (data/Update.kt): install the new build, keep the
+         download alive. The update library's notification and shared-storage permissions are not needed. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
-
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" tools:node="remove" />
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" tools:node="remove" />
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" tools:node="remove" />
     <application
         android:name=".App"
         android:allowBackup="false"
@@ -30,6 +34,12 @@
         </activity>
 
         <service android:name=".data.UpdateService" android:exported="false" android:foregroundServiceType="dataSync" />
+
+        <!-- The update library's install step needs an AppCompat theme; without one it crashes as it opens. -->
+        <activity
+            android:name="com.google.firebase.appdistribution.impl.InstallActivity"
+            android:theme="@style/Theme.Logbook.Install"
+            tools:replace="android:theme" />
 
         <provider
             android:name="androidx.core.content.FileProvider"
