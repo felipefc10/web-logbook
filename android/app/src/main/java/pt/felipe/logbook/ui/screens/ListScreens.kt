@@ -145,7 +145,12 @@ fun AirportsScreen() {
         }
         Section("Search") {
             TextInput("ICAO, IATA, name or city", query, { query = it })
-            results.forEach { a -> ListRow("${a.str("icao")} ${a.str("iata")}", dot(a.str("name"), listOf(a.str("city"), a.str("country")).filter { it.isNotBlank() }.joinToString(", ")), "%.4f, %.4f".format(a.double("lat"), a.double("lon"))) {} }
+            results.forEach { a -> ListRow("${a.str("icao")} ${a.str("iata")}", dot(a.str("name"), listOf(a.str("city"), a.str("country")).filter { it.isNotBlank() }.joinToString(", ")), "%.4f, %.4f".format(a.double("lat"), a.double("lon"))) {
+                // Copy to custom airport, as upstream's button: a new custom airport starting from this one.
+                edit = jsonOf("icao" to a.str("icao"), "name" to a.str("name"), "city" to a.str("city"), "country" to a.str("country"),
+                    "elevation" to a.int("elevation"), "lat" to a.double("lat"), "lon" to a.double("lon"), "new" to true)
+            } }
+            if (results.isNotEmpty()) Text("Tap an airport to copy it to a new custom airport.", style = MaterialTheme.typography.bodySmall)
         }
     }
     edit?.let { a0 ->

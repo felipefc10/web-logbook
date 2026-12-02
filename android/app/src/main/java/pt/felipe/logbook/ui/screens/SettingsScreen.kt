@@ -11,6 +11,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.google.firebase.appdistribution.FirebaseAppDistributionException
 import kotlinx.serialization.json.JsonObject
 import kotlinx.coroutines.launch
 import pt.felipe.logbook.data.Store
@@ -28,8 +29,9 @@ private val PREVIOUS = listOf(
 /**
  * Upstream's Settings page. The login settings are left out on the phone: they
  * belong to each instance (sync keeps them local) and the app's engine only
- * answers this phone.
+ * answers this phone. Cloud sync sits at the top (it has no page of its own).
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen() {
     val ctx = LocalContext.current
@@ -46,6 +48,7 @@ fun SettingsScreen() {
             Icon(Icons.Outlined.Save, "Save settings")
         }
     }) {
+        SyncSettings()
         Section("Owner") {
             TextInput("Owner name", s.str("owner_name"), { set("owner_name", it) })
             TextInput("License number", s.str("license_number"), { set("license_number", it) })
@@ -87,17 +90,22 @@ fun SettingsScreen() {
             val available by Updater.available.collectAsState()
             val installing by Updater.installing.collectAsState()
             var note by remember { mutableStateOf<String?>(null) }
-            Text("Version ${Updater.installed}", style = MaterialTheme.typography.bodySmall)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Version ${Updater.installed}. New versions come through Firebase App Distribution, " +
+                "for your Google account only (the first check asks you to sign in once).", style = MaterialTheme.typography.bodySmall)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton({
                     note = "Checking…"
                     scope.launch {
-                        note = runCatching { Updater.check() }
-                            .fold({ if (it == null) "You have the latest version." else null }, { "Couldn't check (${it.message})." })
+                        note = runCatching { Updater.check(manual = true) }.fold(
+                            { if (it == null) "You have the latest version." else null },
+                            { e ->
+                                val why = (e as? FirebaseAppDistributionException)?.errorCode?.name ?: e.message
+                                "Couldn't check ($why). Sign in with the invited Google account and try again."
+                            })
                     }
                 }, enabled = installing == null) { Text("Check for updates") }
                 available?.let { r ->
-                    Button({ Updater.start(ctx, r) { Toast.show(it) } }, enabled = installing == null) {
+                    Button({ Updater.start(ctx) { Toast.show(it) } }, enabled = installing == null) {
                         Text(installing?.let { "Downloading $it%" } ?: "Update to ${r.name}")
                     }
                 }

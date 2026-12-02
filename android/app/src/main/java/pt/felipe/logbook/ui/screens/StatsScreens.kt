@@ -4,6 +4,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -25,33 +27,105 @@ import java.time.Month
 import java.time.format.TextStyle
 import java.util.Locale
 
-/** Date range, aircraft type and tag filters, as upstream's Filters panel. */
+/**
+ * Upstream's Filters panel (map and stats): a quick date range or start and end dates, registrations,
+ * types, categories, tags, departures and arrivals, the last three matching any or all of the chosen values.
+ */
 @Composable
 fun rememberFilteredFlights(default: String = "All Time"): Pair<List<JsonObject>, @Composable () -> Unit> {
     val flights by Store.flights.collectAsState()
-    var range by remember { mutableStateOf(default) }
-    var type by remember { mutableStateOf("") }
-    var tag by remember { mutableStateOf("") }
+    val models by Store.models.collectAsState()
+    val aircrafts by Store.aircrafts.collectAsState()
     val ranges = remember { quickRanges() }
-    val (_, from, to) = ranges.first { it.first == range }
-    val shown = remember(flights, range, type, tag) {
-        flights.filter { f ->
-            val d = runCatching { LocalDate.parse(f.str("date")) }.getOrNull() ?: return@filter false
-            !d.isBefore(from) && !d.isAfter(to) &&
-                (type.isEmpty() || f.str("aircraft.model") == type) &&
-                (tag.isEmpty() || tag in f.str("tags").split(',').map { it.trim() })
-        }
-    }
+    val start = ranges.firstOrNull { it.first.startsWith(default) } ?: ranges.last()
+    var range by remember { mutableStateOf(start.first) }
+    var f by remember { mutableStateOf(StatsFilter(start.second, start.third)) }
+    var more by remember { mutableStateOf(false) }
+    val shown = remember(flights, f, models, aircrafts) { filterStats(flights, f, models, aircrafts) }
+    /** The distinct comma-separated values [get] reads from [from] (the flights by default), sorted. */
+    fun values(from: List<JsonObject> = flights, get: (JsonObject) -> String) =
+        from.flatMap { get(it).split(',') }.map(String::trim).filter(String::isNotEmpty).distinct().sorted()
+
     val ui: @Composable () -> Unit = {
-        Section("Filters") {
-            Select("Period", range, ranges.map { it.first to it.first }, { range = it })
+        val df = Store.dateFormat
+        Section("Filters", action = {
+            val label = when {
+                more -> "Fewer filters"
+                f.count > 0 -> "More filters (${f.count})"
+                else -> "More filters"
+            }
+            TextButton({ more = !more }) { Text(label) }
+        }) {
+            Select("Quick date range", range, ranges.map { it.first to it.first } + ("" to "Custom dates"), { v ->
+                range = v
+                ranges.firstOrNull { it.first == v }?.let { (_, from, to) -> f = f.copy(from = from, to = to) }
+            })
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Select("Aircraft type", type, listOf("" to "All") + flights.map { it.str("aircraft.model") }.filter { it.isNotEmpty() }.distinct().sorted().map { it to it }, { type = it }, Modifier.weight(1f))
-                Select("Tag", tag, listOf("" to "All") + flights.flatMap { it.str("tags").split(',') }.map { it.trim() }.filter { it.isNotEmpty() }.distinct().sorted().map { it to it }, { tag = it }, Modifier.weight(1f))
+                DateInput("Start date", f.from.toString(), df, { v -> LocalDate.parse(v).let { f = f.copy(from = it); range = "" } }, Modifier.weight(1f))
+                DateInput("End date", f.to.toString(), df, { v -> LocalDate.parse(v).let { f = f.copy(to = it); range = "" } }, Modifier.weight(1f))
+            }
+            if (more) {
+                MultiSelect("Registrations", values { it.str("aircraft.reg_name") }, f.regs) { f = f.copy(regs = it) }
+                MultiSelect("Types", (values { it.str("aircraft.model") } + values { it.str("sim.type") }).distinct().sorted(), f.types) { f = f.copy(types = it) }
+                MultiSelect("Categories", values(models + aircrafts) { it.str("category") }, f.categories) { f = f.copy(categories = it) }
+                MultiSelect("Tags", values { it.str("tags") }, f.tags, f.tagsAll, { f = f.copy(tagsAll = it) }) { f = f.copy(tags = it) }
+                MultiSelect("Departures", values { it.str("departure.place") }, f.departures, f.departuresAll, { f = f.copy(departuresAll = it) }) { f = f.copy(departures = it) }
+                MultiSelect("Arrivals", values { it.str("arrival.place") }, f.arrivals, f.arrivalsAll, { f = f.copy(arrivalsAll = it) }) { f = f.copy(arrivals = it) }
             }
         }
     }
     return shown to ui
+}
+
+/**
+ * Several values picked from a list (with a search box when it is long). [all] and [onAll], when given,
+ * add upstream's "match all" switch: every chosen value must be on the flight instead of any.
+ */
+@Composable
+fun MultiSelect(
+    label: String,
+    options: List<String>,
+    chosen: Set<String>,
+    all: Boolean? = null,
+    onAll: ((Boolean) -> Unit)? = null,
+    onChange: (Set<String>) -> Unit,
+) {
+    var open by remember { mutableStateOf(false) }
+    OutlinedTextField(
+        value = if (chosen.isEmpty()) "All" else chosen.sorted().joinToString(", "),
+        onValueChange = {},
+        readOnly = true,
+        singleLine = true,
+        label = { Text(label + if (all == true && chosen.size > 1) " (all)" else "") },
+        trailingIcon = { TextButton({ open = true }) { Text("Choose") } },
+        modifier = Modifier.fillMaxWidth(),
+    )
+    if (!open) return
+    var query by remember { mutableStateOf("") }
+    var picked by remember { mutableStateOf(chosen) }
+    var matchAll by remember { mutableStateOf(all == true) }
+    fun toggle(o: String) { picked = if (o in picked) picked - o else picked + o }
+    AlertDialog(
+        onDismissRequest = { open = false },
+        title = { Text(label) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (options.size > 8) OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), placeholder = { Text("Search") }, singleLine = true)
+                if (onAll != null) SwitchRow("Match all chosen (not any)", matchAll, { matchAll = it })
+                val list = options.filter { it.contains(query, ignoreCase = true) }
+                LazyColumn(Modifier.heightIn(max = 360.dp)) {
+                    items(list) { o ->
+                        Row(Modifier.fillMaxWidth().clickable { toggle(o) }, verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(o in picked, { toggle(o) })
+                            Text(o)
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton({ onChange(picked); onAll?.invoke(matchAll); open = false }) { Text("OK") } },
+        dismissButton = { TextButton({ onChange(emptySet()); onAll?.invoke(false); open = false }) { Text("Clear") } },
+    )
 }
 
 @Composable
@@ -65,8 +139,8 @@ private fun Tile(title: String, value: String, modifier: Modifier) {
 }
 
 @Composable
-private fun Tiles(items: List<Pair<String, String>>) {
-    val cols = if (LocalConfiguration.current.screenWidthDp >= 600) 4 else 2
+fun Tiles(items: List<Pair<String, String>>, columns: Int? = null) {
+    val cols = columns ?: if (LocalConfiguration.current.screenWidthDp >= 600) 4 else 2
     items.chunked(cols).forEach { row ->
         Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             row.forEach { (t, v) -> Tile(t, v, Modifier.weight(1f)) }
@@ -75,16 +149,23 @@ private fun Tiles(items: List<Pair<String, String>>) {
     }
 }
 
+/** Country of each visited airport, loaded once per screen from the engine. */
 @Composable
-fun StatsDashboardScreen() {
-    val (flights, filters) = rememberFilteredFlights()
-    val fields by Store.customFields.collectAsState()
+fun rememberCountries(): Map<String, String> {
     var countries by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     LaunchedEffect(Unit) {
         runCatching {
             countries = Store.api().get("/api/airport/visited-list").list.filterIsInstance<JsonObject>().associate { it.str("icao") to it.str("country") }
         }
     }
+    return countries
+}
+
+@Composable
+fun StatsDashboardScreen() {
+    val (flights, filters) = rememberFilteredFlights()
+    val fields by Store.customFields.collectAsState()
+    val countries = rememberCountries()
     val s = remember(flights, countries, fields) { summary(flights, { countries[it] }, ::enrouteOf, fields) }
     val tf = Store.timeFormat
     val n: (String) -> String = { Store.fieldNameF(it) }

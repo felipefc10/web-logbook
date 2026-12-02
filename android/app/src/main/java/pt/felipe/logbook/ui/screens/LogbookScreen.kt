@@ -9,10 +9,13 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.AttachFile
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.FilterList
+import androidx.compose.material.icons.outlined.FilterListOff
 import androidx.compose.material.icons.outlined.Map
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.*
@@ -20,6 +23,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -35,8 +39,15 @@ import pt.felipe.logbook.engine.arr
 import pt.felipe.logbook.engine.double
 import pt.felipe.logbook.engine.int
 import pt.felipe.logbook.engine.str
+import pt.felipe.logbook.ui.DateInput
 import pt.felipe.logbook.ui.LocalNav
+import pt.felipe.logbook.ui.NumberInput
 import pt.felipe.logbook.ui.Page
+import pt.felipe.logbook.ui.TextInput
+import pt.felipe.logbook.ui.TimeInput
+
+/** How a column is filtered, as in the web logbook's filter panel. */
+enum class Kind { TEXT, DATE, TIME, NUMBER, YES_NO, TAGS }
 
 /** One logbook column: header, group, width, cell text, and how it totals. */
 class Col(
@@ -48,7 +59,48 @@ class Col(
     val minutes: ((JsonObject) -> Int)? = null, // summed as time
     val count: ((JsonObject) -> Int)? = null,   // summed as a number
     val align: TextAlign = TextAlign.Center,
-)
+    kind: Kind? = null,
+) {
+    val kind: Kind = kind ?: when { minutes != null -> Kind.TIME; count != null -> Kind.NUMBER; else -> Kind.TEXT }
+}
+
+/** One filter, like the web logbook's: [op] is "contains", ">=", "<=" or "equals". */
+data class LogFilter(val field: String, val op: String, val value: String)
+
+/**
+ * The flights every filter accepts (the web logbook's XDataGrid rules): text contains, dates and times
+ * between min and max, yes/no columns set or not, and every chosen tag present. A filter on a column
+ * that is not shown is ignored.
+ */
+fun applyFilters(flights: List<JsonObject>, cols: List<Col>, filters: List<LogFilter>): List<JsonObject> {
+    if (filters.isEmpty()) return flights
+    val byField = cols.associateBy { it.field }
+    return flights.filter { f ->
+        filters.all { flt ->
+            val c = byField[flt.field] ?: return@all true
+            when (c.kind) {
+                Kind.TEXT -> c.value(f).contains(flt.value, ignoreCase = true)
+                Kind.DATE -> f.str("date").let { d -> d.isNotEmpty() && if (flt.op == ">=") d >= flt.value else d <= flt.value }
+                Kind.TIME, Kind.NUMBER -> {
+                    val v = flt.value.toDoubleOrNull() ?: return@all true
+                    // Numbers as shown (1.5 stays 1.5, an empty cell is 0); times in minutes.
+                    val rv = c.minutes?.invoke(f)?.toDouble() ?: c.value(f).toDoubleOrNull() ?: 0.0
+                    if (flt.op == ">=") rv >= v else rv <= v
+                }
+                Kind.YES_NO -> c.value(f).isNotEmpty() == (flt.value == "true")
+                Kind.TAGS -> splitTags(c.value(f)).containsAll(splitTags(flt.value))
+            }
+        }
+    }
+}
+
+fun splitTags(s: String) = s.split(',').map { it.trim() }.filter { it.isNotEmpty() }
+
+/** Filters kept between visits, one per line: field, operator and value separated by tabs. */
+internal fun encodeFilters(list: List<LogFilter>) = list.joinToString("\n") { "${it.field}\t${it.op}\t${it.value}" }
+internal fun decodeFilters(s: String) = s.lines().mapNotNull { l ->
+    l.split('\t', limit = 3).takeIf { it.size == 3 }?.let { LogFilter(it[0], it[1], it[2]) }
+}
 
 /** The web logbook's columns, in its default order or the owner's saved order. */
 fun logbookColumns(ordered: Boolean = true): List<Col> {
@@ -73,8 +125,8 @@ fun logbookColumns(ordered: Boolean = true): List<Col> {
     val standard = setOf(dep, arrG, ac, spt, n("mcc"), n("total"), land, oct, pft, fstd, "Custom", n("remarks"))
     val userCategories = fields.map { it.str("category") }.distinct().filter { it !in standard }
     val cols = buildList {
-        add(Col("record_number", "#", "", 36.dp, { it.int("record_number").toString() }))
-        add(Col("date", n("date"), "", 86.dp, { formatDate(it.str("date"), df) }))
+        add(Col("record_number", "#", "", 36.dp, { it.int("record_number").toString() }, kind = Kind.NUMBER))
+        add(Col("date", n("date"), "", 86.dp, { formatDate(it.str("date"), df) }, kind = Kind.DATE))
         add(Col("departure_place", n("dep_place"), dep, 56.dp, { it.str("departure.place") }))
         add(Col("departure_time", n("dep_time"), dep, 50.dp, { it.str("departure.time") }))
         addAll(custom(dep))
@@ -103,9 +155,9 @@ fun logbookColumns(ordered: Boolean = true): List<Col> {
         userCategories.forEach { addAll(custom(it)) }
         add(Col("remarks", n("remarks"), "", 200.dp, { it.str("remarks") }, align = TextAlign.Start))
         addAll(custom(n("remarks")))
-        add(Col("has_track", "⌖", "", 26.dp, { if (it.int("has_track") > 0) "⌖" else "" }))
-        add(Col("has_attachment", "📎", "", 26.dp, { if (it.int("attachments_count") > 0) "📎" else "" }))
-        add(Col("tags", n("tags"), "", 100.dp, { it.str("tags") }, align = TextAlign.Start))
+        add(Col("has_track", "⌖", "", 26.dp, { if (it.int("has_track") > 0) "⌖" else "" }, kind = Kind.YES_NO))
+        add(Col("has_attachment", "📎", "", 26.dp, { if (it.int("attachments_count") > 0) "📎" else "" }, kind = Kind.YES_NO))
+        add(Col("tags", n("tags"), "", 100.dp, { it.str("tags") }, align = TextAlign.Start, kind = Kind.TAGS))
     }
     if (!ordered) return cols
     val s = Store.settings.value
@@ -132,11 +184,16 @@ fun LogbookScreen() {
     val flights by Store.flights.collectAsState()
     val settings by Store.settings.collectAsState()
     val fields by Store.customFields.collectAsState()
+    val prefs = LocalContext.current.getSharedPreferences("ui", 0)
     var query by rememberSaveable { mutableStateOf("") }
     var searching by rememberSaveable { mutableStateOf(false) }
+    var filters by remember { mutableStateOf(decodeFilters(prefs.getString("logbook_filters", "") ?: "")) }
+    var filtering by remember { mutableStateOf(false) }
+    fun setFilters(list: List<LogFilter>) { filters = list; prefs.edit().putString("logbook_filters", encodeFilters(list)).apply() }
     val cols = remember(settings, fields) { logbookColumns() }
-    val shown = remember(flights, query) {
-        if (query.isBlank()) flights else flights.filter { searchText(it).contains(query, ignoreCase = true) }
+    val shown = remember(flights, query, filters, cols) {
+        val found = if (query.isBlank()) flights else flights.filter { searchText(it).contains(query, ignoreCase = true) }
+        applyFilters(found, cols, filters)
     }
     val h = rememberScrollState()
 
@@ -146,6 +203,11 @@ fun LogbookScreen() {
         actions = {
             IconButton({ searching = !searching; if (!searching) query = "" }) {
                 Icon(if (searching) Icons.Outlined.Close else Icons.Outlined.Search, "Search")
+            }
+            IconButton({ filtering = true }) {
+                // Only filters on shown columns apply (and show in the sheet), so only those are counted.
+                val active = filters.count { flt -> cols.any { it.field == flt.field } }
+                BadgedBox({ if (active > 0) Badge { Text("$active") } }) { Icon(Icons.Outlined.FilterList, "Filters") }
             }
         },
         fab = { FloatingActionButton({ nav.go("flight/new") }) { Icon(Icons.Outlined.Add, "New flight record") } },
@@ -163,6 +225,83 @@ fun LogbookScreen() {
                 }
             }
             TotalsRow(cols, shown)
+        }
+    }
+    if (filtering) FilterSheet(cols, flights, filters, ::setFilters) { filtering = false }
+}
+
+/**
+ * The web logbook's filter panel: a field per shown column, under its group (Departure, Aircraft…).
+ * Changes apply at once, and the totals follow the filtered flights.
+ */
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+private fun FilterSheet(cols: List<Col>, flights: List<JsonObject>, filters: List<LogFilter>, onChange: (List<LogFilter>) -> Unit, onClose: () -> Unit) {
+    val tf = Store.timeFormat
+    val df = Store.dateFormat
+    fun get(field: String, op: String) = filters.firstOrNull { it.field == field && it.op == op }?.value ?: ""
+    fun set(field: String, op: String, value: String) {
+        val others = filters.filterNot { it.field == field && it.op == op }
+        onChange(if (value.isEmpty()) others else others + LogFilter(field, op, value))
+    }
+    // Times (in minutes) and numbers: 0 means no limit.
+    fun getInt(field: String, op: String) = get(field, op).toIntOrNull() ?: 0
+    fun setInt(field: String, op: String, value: Int) = set(field, op, if (value == 0) "" else "$value")
+    val allTags = remember(flights) { flights.flatMap { splitTags(it.str("tags")) }.distinct().sorted() }
+
+    ModalBottomSheet(onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        Column(Modifier.fillMaxWidth().statusBarsPadding().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Filters", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                TextButton({ onChange(emptyList()) }, enabled = filters.isNotEmpty()) {
+                    Icon(Icons.Outlined.FilterListOff, null); Spacer(Modifier.width(6.dp)); Text("Clear all")
+                }
+            }
+            var lastGroup: String? = null
+            cols.forEach { c ->
+                if (c.group != lastGroup) {
+                    lastGroup = c.group
+                    if (c.group.isNotEmpty()) Text(c.group, style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 6.dp))
+                }
+                val label = when (c.field) { "has_track" -> "Track"; "has_attachment" -> "Attachments"; else -> c.header }
+                when (c.kind) {
+                    Kind.TEXT -> TextInput(label, get(c.field, "contains"), { set(c.field, "contains", it) })
+                    Kind.DATE -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        DateInput("$label from", get(c.field, ">="), df, { set(c.field, ">=", it) }, Modifier.weight(1f), clearable = true)
+                        DateInput("$label to", get(c.field, "<="), df, { set(c.field, "<=", it) }, Modifier.weight(1f), clearable = true)
+                    }
+                    Kind.TIME -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TimeInput("$label min", getInt(c.field, ">="), { setInt(c.field, ">=", it) }, Modifier.weight(1f), format = tf)
+                        TimeInput("$label max", getInt(c.field, "<="), { setInt(c.field, "<=", it) }, Modifier.weight(1f), format = tf)
+                    }
+                    Kind.NUMBER -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        NumberInput("$label min", getInt(c.field, ">="), { setInt(c.field, ">=", it) }, Modifier.weight(1f))
+                        NumberInput("$label max", getInt(c.field, "<="), { setInt(c.field, "<=", it) }, Modifier.weight(1f))
+                    }
+                    Kind.YES_NO -> {
+                        val v = get(c.field, "equals")
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(label, Modifier.weight(1f))
+                            listOf("" to "Any", "true" to "With", "false" to "Without").forEach { (value, text) ->
+                                FilterChip(v == value, { set(c.field, "equals", value) }, { Text(text) })
+                            }
+                        }
+                    }
+                    Kind.TAGS -> if (allTags.isNotEmpty()) {
+                        val chosen = splitTags(get(c.field, "equals"))
+                        Text(label, style = MaterialTheme.typography.bodyMedium)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            allTags.forEach { t ->
+                                FilterChip(t in chosen, {
+                                    set(c.field, "equals", (if (t in chosen) chosen - t else chosen + t).joinToString(", "))
+                                }, { Text(t) })
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }

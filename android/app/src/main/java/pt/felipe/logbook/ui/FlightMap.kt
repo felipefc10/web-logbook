@@ -1,11 +1,13 @@
 package pt.felipe.logbook.ui
 
 import android.graphics.Color as AColor
+import android.graphics.drawable.GradientDrawable
 import android.util.Base64
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -46,12 +48,25 @@ fun enrouteOf(f: JsonObject): List<String> {
 
 /** Routes as great circles (or the recorded track) with airport markers, on OpenStreetMap. */
 @Composable
-fun FlightMap(flights: List<JsonObject>, height: Dp = 320.dp, modifier: Modifier = Modifier.fillMaxWidth()) {
+fun FlightMap(flights: List<JsonObject>, height: Dp? = 320.dp, modifier: Modifier = Modifier.fillMaxWidth()) {
     val ctx = LocalContext.current
     val primary = AColor.parseColor("#1A5FB4")
     remember { Configuration.getInstance().userAgentValue = ctx.packageName }
-    val map = remember { MapView(ctx).apply { setTileSource(TileSourceFactory.MAPNIK); setMultiTouchControls(true); minZoomLevel = 2.0 } }
+    val map = remember {
+        MapView(ctx).apply {
+            setTileSource(TileSourceFactory.MAPNIK); setMultiTouchControls(true); minZoomLevel = 2.0
+            // Inside a scrolling page, a drag on the map pans the map instead of scrolling the page.
+            setOnTouchListener { v, _ -> v.parent?.requestDisallowInterceptTouchEvent(true); false }
+        }
+    }
     DisposableEffect(Unit) { onDispose { map.onDetach() } }
+    val dot = remember {
+        val px = (10 * ctx.resources.displayMetrics.density).toInt()
+        GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(primary); setStroke(px / 5, AColor.WHITE); setSize(px, px)
+        }
+    }
     LaunchedEffect(flights) {
         map.overlays.clear()
         val all = mutableListOf<GeoPoint>()
@@ -80,7 +95,8 @@ fun FlightMap(flights: List<JsonObject>, height: Dp = 320.dp, modifier: Modifier
                 all += p
                 if (marked.add(code)) map.overlays += Marker(map).apply {
                     position = p; title = code
-                    setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
+                    icon = dot // a small dot, like the web map, instead of osmdroid's large pin
+                    setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
                 }
             }
         }
@@ -91,5 +107,6 @@ fun FlightMap(flights: List<JsonObject>, height: Dp = 320.dp, modifier: Modifier
             map.post { runCatching { map.zoomToBoundingBox(BoundingBox.fromGeoPoints(all).increaseByScale(1.3f), false) } }
         }
     }
-    AndroidView({ map }, modifier.height(height))
+    // osmdroid draws tiles past its own edges while it pans; without the clip they cover the page around it.
+    AndroidView({ map }, (if (height != null) modifier.height(height) else modifier).clipToBounds())
 }
