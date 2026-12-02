@@ -13,7 +13,7 @@ export const SyncChip = () => {
   const { label, color, Icon } = syncState(data);
   return (
     <Chip size="small" variant="outlined" color={color} icon={<Icon />} label={label}
-      onClick={() => navigate('/sync')} sx={{ mr: 1 }} />
+      onClick={() => navigate('/settings')} sx={{ mr: 1 }} />
   );
 };
 

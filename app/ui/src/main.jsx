@@ -7,7 +7,7 @@ import '@fontsource/roboto/700.css';
 import 'react-grid-layout/css/styles.css';
 import 'react-resizable/css/styles.css';
 import App from './App.jsx'
-import { createBrowserRouter, RouterProvider } from 'react-router-dom';
+import { createBrowserRouter, Navigate, RouterProvider } from 'react-router-dom';
 // pages
 import { authLoader } from './util/auth.jsx';
 import Root from './pages/Root';
@@ -34,7 +34,6 @@ import PersonViewPage from './pages/PersonViewPage.jsx';
 import ErrorPage from './pages/ErrorPage.jsx';
 import AttachmentsPage from './pages/AttachmentsPage.jsx';
 import SettingsFieldsAndLayoutPage from './pages/SettingsFieldsAndLayoutPage.jsx';
-import SyncPage from './pages/SyncPage';
 
 const router = createBrowserRouter([
   {
@@ -91,7 +90,7 @@ const router = createBrowserRouter([
           { path: 'import', element: <ImportPage /> },
           { path: 'settings', element: <SettingsGeneralPage /> },
           { path: 'fields-and-layout', element: <SettingsFieldsAndLayoutPage /> },
-          { path: 'sync', element: <SyncPage /> }
+          { path: 'sync', element: <Navigate to="/settings" replace /> } // fork: sync now sits in Settings
         ]
       },
       { path: '/signin', element: <SignInPage /> },

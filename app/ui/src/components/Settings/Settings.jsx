@@ -7,6 +7,7 @@ import GeneralSettings from "./GeneralSettings/GeneralSettings";
 import LogbookSignature from "./Signature/LogbookSignature";
 import useSettings from "../../hooks/useSettings";
 import PreviousExperience from "./PreviousExperience/PreviousExperience";
+import SyncSettings from "../Sync/SyncSettings";
 
 export const Settings = () => {
   const { data, isLoading } = useSettings();
@@ -45,6 +46,9 @@ export const Settings = () => {
     <>
       {isLoading && <LinearProgress />}
       <Grid container spacing={1} >
+        {/* Fork addition: cloud sync, with any conflicts beside it (nothing when sync is off) */}
+        <SyncSettings />
+
         <Grid size={{ xs: 12, sm: 12, md: 6, lg: 6, xl: 6 }}>
           <GeneralSettings settings={settings} handleChange={handleChange} />
         </Grid>

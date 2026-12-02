@@ -36,7 +36,6 @@ import PersonOutlinedIcon from '@mui/icons-material/PersonOutlined';
 import AttachFileOutlinedIcon from '@mui/icons-material/AttachFileOutlined';
 import LicensingNavTitle from '../../Licensing/LicensingNavTitle';
 import PictureInPictureOutlinedIcon from '@mui/icons-material/PictureInPictureOutlined';
-import CloudSyncOutlinedIcon from '@mui/icons-material/CloudSyncOutlined';
 // Custom
 import { DRAWER_WIDTH, MINI_DRAWER_WIDTH } from '../../../constants/constants';
 
@@ -69,7 +68,6 @@ const NAV_ITEMS = [
   { kind: 'divider' },
   { segment: 'settings', title: 'Settings', icon: <SettingsIcon /> },
   { segment: 'fields-and-layout', title: 'Fields & Layout', icon: <PictureInPictureOutlinedIcon /> },
-  { segment: 'sync', title: 'Sync', icon: <CloudSyncOutlinedIcon /> },
 ];
 
 const StyledDrawer = styled(Drawer, { shouldForwardProp: (prop) => prop !== 'expanded' })(({ theme, expanded }) => ({

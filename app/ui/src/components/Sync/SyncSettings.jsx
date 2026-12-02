@@ -1,4 +1,4 @@
-// Cloud sync (fork addition): account, status and conflicts, as on the Android app's Sync page.
+// Cloud sync (fork addition): account, status and conflicts, at the top of the Settings page (and the Android app's).
 import { useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 // MUI
@@ -20,11 +20,11 @@ import TableHead from '@mui/material/TableHead';
 import TableRow from '@mui/material/TableRow';
 import Typography from '@mui/material/Typography';
 // Custom
-import CardHeader from '../components/UIElements/CardHeader';
-import { useSyncStatus } from '../hooks/queries/useSyncStatusQuery';
-import { fetchSyncConflicts, resolveConflict, startDeviceSignIn, syncNow, syncSignOut } from '../util/http/sync';
-import { useErrorNotification, useSuccessNotification } from '../hooks/useAppNotifications';
-import { queryClient } from '../util/http/http';
+import CardHeader from '../UIElements/CardHeader';
+import { useSyncStatus } from '../../hooks/queries/useSyncStatusQuery';
+import { fetchSyncConflicts, resolveConflict, startDeviceSignIn, syncNow, syncSignOut } from '../../util/http/sync';
+import { useErrorNotification, useSuccessNotification } from '../../hooks/useAppNotifications';
+import { queryClient } from '../../util/http/http';
 
 const when = (ms) => (ms > 1 ? new Date(ms).toLocaleString() : '');
 
@@ -118,7 +118,7 @@ const ConflictCard = ({ c }) => {
   );
 };
 
-export const SyncPage = () => {
+export const SyncSettings = () => {
   const { data: s } = useSyncStatus();
   const [confirmOut, setConfirmOut] = useState(false);
   const { data: conflicts = [] } = useQuery({
@@ -131,12 +131,12 @@ export const SyncPage = () => {
   const signOut = useAction(syncSignOut, 'Signed out', 'Cannot sign out');
 
   if (s && !s.enabled) {
-    return <Typography sx={{ m: 2 }}>Cloud sync is not configured on this instance.</Typography>;
+    return null; // sync is off on this instance: nothing to show
   }
 
   const code = s?.device_sign;
   return (
-    <Grid container spacing={1}>
+    <Grid size={12} container spacing={1}>
       <Grid size={{ xs: 12, md: 5 }}>
         <Card variant="outlined">
           <CardContent>
@@ -201,4 +201,4 @@ export const SyncPage = () => {
   );
 };
 
-export default SyncPage;
+export default SyncSettings;
