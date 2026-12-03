@@ -28,8 +28,8 @@ const PresetsDialog = ({ open, onClose }) => {
     gcTime: 0,
   });
   useErrorNotification({ isError, error, fallbackMessage: 'Failed to load currency presets' });
-  const [picked, setPicked] = useState(null); // null until the user changes something: the defaults
-  const chosen = picked ?? new Set((presets ?? []).filter(p => p.default && !p.added).map(p => p.id));
+  const [picked, setPicked] = useState(null); // null until the user changes something: all not added yet
+  const chosen = picked ?? new Set((presets ?? []).filter(p => !p.added).map(p => p.id));
 
   const { mutateAsync, isPending, isError: isAddError, error: addError } = useMutation({
     mutationFn: () => addCurrencyPresets({ ids: [...chosen] }),

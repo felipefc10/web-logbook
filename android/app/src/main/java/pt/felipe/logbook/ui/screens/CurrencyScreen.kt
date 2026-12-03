@@ -104,7 +104,7 @@ private fun PresetsDialog(onDismiss: () -> Unit, onSaved: () -> Unit) {
     LaunchedEffect(Unit) {
         scope.act {
             presets = Store.api().get("/api/currency/presets").list.filterIsInstance<JsonObject>()
-            chosen = presets.filter { it.bool("default") && !it.bool("added") }.map { it.str("id") }.toSet()
+            chosen = presets.filter { !it.bool("added") }.map { it.str("id") }.toSet()
         }
     }
     AlertDialog(
