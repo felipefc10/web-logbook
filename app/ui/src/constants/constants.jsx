@@ -36,7 +36,8 @@ export const FLIGHT_INITIAL_STATE = {
     pic_time: 0,
     co_pilot_time: 0,
     dual_time: 0,
-    instructor_time: 0
+    instructor_time: 0,
+    cc_time: 0
   },
   landings: {
     day: 0,

@@ -373,39 +373,51 @@ func (p *PDFExporter) buildLayout() {
 		}
 	}
 
-	// fork: cross-country column after IFR (else after night), in the same group, taken from remarks
+	// fork: cross-country column before MCC, with its own header, its width taken from a text column
 	if p.Export.CrossCountry {
-		cols = insertCrossCountry(cols, p.widthOf("cc_time"))
+		cols = insertCrossCountry(cols, p.widthOf("cc_time"), p.Format == PDFA5)
 	}
 
 	p.layout = cols
 	// p.fitLayoutToPage()
 }
 
-// crossCountryDef prints the cross-country time worked out by processFlightrecord.
-var crossCountryDef = timeDef("cc", "oct", func(r *models.FlightRecord) int { return r.Time.CrossCountry })
+// crossCountryDef prints the cross-country time stored with each flight.
+var crossCountryDef = timeDef("cc", "", func(r *models.FlightRecord) int { return r.Time.CrossCountry })
 
-// insertCrossCountry puts an "XC" column right after IFR (or night) in their group and takes its
-// width from remarks, so the page keeps its width. Without IFR or night it goes before remarks.
-func insertCrossCountry(cols []pdfColumn, width float64) []pdfColumn {
-	at, category := -1, ""
-	for i, c := range cols {
-		if c.Field == "ifr" || (c.Field == "night" && at < 0) {
-			at, category = i+1, c.Category
-		}
-	}
-	for i := range cols {
-		if cols[i].Field == "remarks" {
-			if at < 0 {
-				at = i
+// insertCrossCountry puts an "XC TIME" column right before MCC (or total) and takes its
+// width from remarks, so the page keeps its width. On A5, where MCC sits on the left page, the width
+// comes from the PIC name on that page instead.
+func insertCrossCountry(cols []pdfColumn, width float64, a5 bool) []pdfColumn {
+	find := func(field string) int {
+		for i, c := range cols {
+			if c.Field == field {
+				return i
 			}
-			cols[i].Width -= width
 		}
+		return -1
+	}
+	at := find("mcc")
+	if at < 0 {
+		at = find("total")
 	}
 	if at < 0 {
 		at = len(cols)
 	}
-	xc := pdfColumn{columnDef: crossCountryDef, Field: "cc_time", Label: "XC", Category: category, Width: width}
+	donor := find("remarks")
+	if a5 {
+		split := find("PAGE_DIVIDER")
+		if split < 0 {
+			split = find("night")
+		}
+		if pic := find("pic_name"); split >= 0 && at < split && pic >= 0 && pic < split {
+			donor = pic
+		}
+	}
+	if donor >= 0 {
+		cols[donor].Width -= width
+	}
+	xc := pdfColumn{columnDef: crossCountryDef, Field: "cc_time", Label: "XC TIME", Width: width}
 	return append(cols[:at], append([]pdfColumn{xc}, cols[at:]...)...)
 }
 

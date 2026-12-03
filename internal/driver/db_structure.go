@@ -1,7 +1,7 @@
 package driver
 
 var (
-	schemaVersion = "105"
+	schemaVersion = "106"
 
 	UUID      = ColumnType{SQLite: "TEXT", MySQL: "VARCHAR(36)"}
 	DateTime  = ColumnType{SQLite: "TEXT", MySQL: "VARCHAR(32)"}
@@ -38,6 +38,7 @@ var logbookTable = NewTable("logbook", "uuid", UUID,
 		{Name: "night_landings", Type: SmallInt, Properties: "NOT NULL DEFAULT 0"},
 		{Name: "night_time", Type: SmallInt, Properties: "NOT NULL DEFAULT 0"},
 		{Name: "ifr_time", Type: SmallInt, Properties: "NOT NULL DEFAULT 0"},
+		{Name: "cc_time", Type: SmallInt, Properties: "NOT NULL DEFAULT 0"}, // fork: cross-country time
 		{Name: "pic_time", Type: SmallInt, Properties: "NOT NULL DEFAULT 0"},
 		{Name: "co_pilot_time", Type: SmallInt, Properties: "NOT NULL DEFAULT 0"},
 		{Name: "dual_time", Type: SmallInt, Properties: "NOT NULL DEFAULT 0"},
@@ -177,7 +178,7 @@ var logbookView = NewView("logbook_view",
 					aircraft_model, reg_name, se_time, me_time, mcc_time, total_time,
 					IFNULL(NULLIF(day_landings, ''), 0) as day_landings,
 					IFNULL(NULLIF(night_landings, ''), 0) as night_landings,
-					night_time, ifr_time, pic_time, co_pilot_time, dual_time,
+					night_time, ifr_time, cc_time, pic_time, co_pilot_time, dual_time,
 					instructor_time, sim_type, sim_time, pic_name, remarks,
 					IFNULL(distance, 0) distance,
 					track,
@@ -207,7 +208,7 @@ var logbookView = NewView("logbook_view",
 					aircraft_model, reg_name, se_time, me_time, mcc_time, total_time,
 					IFNULL(day_landings, 0) as day_landings,
 					IFNULL(night_landings, 0) as night_landings,
-					night_time, ifr_time, pic_time, co_pilot_time, dual_time,
+					night_time, ifr_time, cc_time, pic_time, co_pilot_time, dual_time,
 					instructor_time, sim_type, sim_time, pic_name, remarks,
 					IFNULL(distance, 0) distance, track, IFNULL(custom_fields, '{}') as custom_fields,
 					CASE WHEN track IS NULL THEN 0 ELSE 1 END AS has_track,

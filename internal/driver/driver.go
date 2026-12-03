@@ -79,6 +79,13 @@ func validateDB(db *sql.DB, engine string) error {
 			}
 		}
 
+		// fork: cc_time is stored from schema 106; fill it once for the flights logged before
+		if v, err := strconv.Atoi(version); err == nil && v < crossCountrySchema {
+			if err := fillCrossCountry(db); err != nil {
+				return fmt.Errorf("cross-country migration failed: %w", err)
+			}
+		}
+
 		// check settings table it's not empty
 		err := checkSettingsTable(db)
 		if err != nil {

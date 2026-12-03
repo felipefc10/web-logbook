@@ -9,7 +9,7 @@ import pt.felipe.logbook.engine.str
 import pt.felipe.logbook.engine.with
 
 val TIME_KEYS = listOf("se_time", "me_time", "mcc_time", "total_time", "night_time", "ifr_time",
-    "pic_time", "co_pilot_time", "dual_time", "instructor_time")
+    "pic_time", "co_pilot_time", "dual_time", "instructor_time", "cc_time")
 
 /** A new flight, as upstream's FLIGHT_INITIAL_STATE. */
 fun newFlight(): JsonObject = jsonOf(

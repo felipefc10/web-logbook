@@ -50,7 +50,7 @@ type FlightRecord struct {
 		Instructor int `json:"instructor_time"`
 
 		// calculated
-		CrossCountry int `json:"cc_time,omitempty"`
+		CrossCountry int `json:"cc_time"`
 	} `json:"time"`
 	Landings struct {
 		Day   int `json:"day"`
@@ -211,7 +211,7 @@ type ExportPDF struct {
 	Columns              ColumnsWidth  `json:"columns"`
 	Headers              ColumnsHeader `json:"headers"`
 	ReplaceSPTime        bool          `json:"replace_sp_time"`
-	CrossCountry         bool          `json:"-"` // fork: set per export from Settings, adds an XC column after IFR
+	CrossCountry         bool          `json:"-"` // fork: set per export from Settings, adds an XC column before MCC
 	IncludeSignature     bool          `json:"include_signature"`
 	IsExtended           bool          `json:"is_extended"`
 	TimeFieldsAutoFormat byte          `json:"time_fields_auto_format"`

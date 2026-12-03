@@ -224,6 +224,8 @@ fun logbookColumns(ordered: Boolean = true): List<Col> {
         // ME time shows only when it is not MCC time, as in the web logbook.
         add(time("me_time", n("me"), spt) { if (it.int("time.mcc_time") != 0) 0 else it.int("time.me_time") })
         addAll(custom(spt))
+        // Fork: cross-country time, its own column before MCC, when Settings asks for it.
+        if (Store.settings.value.bool("show_cc_time")) add(time("cc_time", "XC", "XC"))
         add(time("mcc_time", n("mcc"), n("mcc"))); addAll(custom(n("mcc")))
         add(time("total_time", n("total"), n("total")))
         addAll(custom(n("total")))
@@ -231,11 +233,7 @@ fun logbookColumns(ordered: Boolean = true): List<Col> {
         add(Col("landings_day", n("land_day"), land, 50.dp, { it.int("landings.day").takeIf { v -> v != 0 }?.toString() ?: "" }, count = { it.int("landings.day") }))
         add(Col("landings_night", n("land_night"), land, 50.dp, { it.int("landings.night").takeIf { v -> v != 0 }?.toString() ?: "" }, count = { it.int("landings.night") }))
         addAll(custom(land))
-        add(time("night_time", n("night"), oct)); add(time("ifr_time", n("ifr"), oct))
-        // Fork: cross-country time (worked out by the engine), when Settings asks for it. After IFR,
-        // between the flight conditions and the pilot function times, as in FAA logbooks.
-        if (Store.settings.value.bool("show_cc_time")) add(time("cc_time", "XC", oct))
-        addAll(custom(oct))
+        add(time("night_time", n("night"), oct)); add(time("ifr_time", n("ifr"), oct)); addAll(custom(oct))
         add(time("pic_time", n("pic"), pft)); add(time("co_pilot_time", n("cop"), pft))
         add(time("dual_time", n("dual"), pft)); add(time("instructor_time", n("instr"), pft)); addAll(custom(pft))
         add(Col("sim_type", n("sim_type"), fstd, 56.dp, { it.str("sim.type") }))

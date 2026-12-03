@@ -494,37 +494,38 @@ func TestCustomFieldPDFCategoryOverride(t *testing.T) {
 	}
 }
 
-func TestCrossCountryGoesAfterIfr(t *testing.T) {
-	build := func(xc bool) []pdfColumn {
-		exp := &PDFExporter{Format: PDFA4, Export: models.ExportPDF{CrossCountry: xc}}
-		exp.buildLayout()
-		return exp.layout
-	}
-	plain, withXC := build(false), build(true)
-	if len(withXC) != len(plain)+1 {
-		t.Fatalf("XC should add one column: %d -> %d", len(plain), len(withXC))
-	}
-	var width, remarks, plainRemarks float64
-	for i, c := range withXC {
-		if c.Field == "cc_time" {
-			if i == 0 || withXC[i-1].Field != "ifr" {
-				t.Errorf("XC should follow IFR, follows %q", withXC[i-1].Field)
+func TestCrossCountryGoesBeforeMcc(t *testing.T) {
+	for _, format := range []string{PDFA4, PDFA5} {
+		build := func(xc bool) []pdfColumn {
+			exp := &PDFExporter{Format: format, Export: models.ExportPDF{CrossCountry: xc}}
+			exp.buildLayout()
+			return exp.layout
+		}
+		plain, withXC := build(false), build(true)
+		if len(withXC) != len(plain)+1 {
+			t.Fatalf("%s: XC should add one column: %d -> %d", format, len(plain), len(withXC))
+		}
+		width := func(cols []pdfColumn, field string) float64 {
+			for _, c := range cols {
+				if c.Field == field {
+					return c.Width
+				}
 			}
-			if c.Category != withXC[i-1].Category {
-				t.Errorf("XC category %q, IFR category %q", c.Category, withXC[i-1].Category)
+			return -1
+		}
+		for i, c := range withXC {
+			if c.Field == "cc_time" && (i+1 >= len(withXC) || withXC[i+1].Field != "mcc" || c.Category != "") {
+				t.Errorf("%s: XC should stand alone right before MCC", format)
 			}
-			width = c.Width
 		}
-		if c.Field == "remarks" {
-			remarks = c.Width
+		// A4 takes the width from remarks; A5 from the PIC name, on the same (left) page as MCC.
+		donor := "remarks"
+		if format == PDFA5 {
+			donor = "pic_name"
 		}
-	}
-	for _, c := range plain {
-		if c.Field == "remarks" {
-			plainRemarks = c.Width
+		xc := width(withXC, "cc_time")
+		if xc <= 0 || width(withXC, donor) != width(plain, donor)-xc {
+			t.Errorf("%s: %s should give XC its width", format, donor)
 		}
-	}
-	if width <= 0 || remarks != plainRemarks-width {
-		t.Errorf("remarks should give XC its width: %v -> %v, XC %v", plainRemarks, remarks, width)
 	}
 }

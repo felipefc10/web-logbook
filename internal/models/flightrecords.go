@@ -33,7 +33,7 @@ func (m *DBModel) GetFlightRecordByID(uuid string) (fr FlightRecord, err error) 
 			uuid, rn, date, departure_place, departure_time,
 			arrival_place, arrival_time, aircraft_model, reg_name,
 			se_time, me_time, mcc_time, total_time, day_landings, night_landings,
-			night_time, ifr_time, pic_time, co_pilot_time, dual_time, instructor_time,
+			night_time, ifr_time, cc_time, pic_time, co_pilot_time, dual_time, instructor_time,
 			sim_type, sim_time, pic_name, remarks, distance, track, custom_fields,
 			tags, prev_uuid, next_uuid, new_pdf_page
 		FROM logbook_view 
@@ -44,15 +44,13 @@ func (m *DBModel) GetFlightRecordByID(uuid string) (fr FlightRecord, err error) 
 		&fr.UUID, &fr.RecordNumber, &fr.Date, &fr.Departure.Place, &fr.Departure.Time,
 		&fr.Arrival.Place, &fr.Arrival.Time, &fr.Aircraft.Model, &fr.Aircraft.Reg,
 		&fr.Time.SE, &fr.Time.ME, &fr.Time.MCC, &fr.Time.Total, &fr.Landings.Day, &fr.Landings.Night,
-		&fr.Time.Night, &fr.Time.IFR, &fr.Time.PIC, &fr.Time.CoPilot, &fr.Time.Dual, &fr.Time.Instructor,
+		&fr.Time.Night, &fr.Time.IFR, &fr.Time.CrossCountry, &fr.Time.PIC, &fr.Time.CoPilot, &fr.Time.Dual, &fr.Time.Instructor,
 		&fr.SIM.Type, &fr.SIM.Time, &fr.PIC, &fr.Remarks, &fr.Distance, &fr.Track, &fr.CustomFields,
 		&fr.Tags, &fr.PrevUUID, &fr.NextUUID, &fr.NewPDFPage,
 	)
 	if err != nil {
 		return fr, err
 	}
-	// process flight record
-	m.processFlightrecord(&fr)
 
 	return fr, nil
 }
@@ -67,7 +65,7 @@ func (m *DBModel) UpdateFlightRecord(fr FlightRecord) error {
 			date = ?, departure_place = ?, departure_time = ?,
 			arrival_place = ?, arrival_time = ?, aircraft_model = ?, reg_name = ?,
 			se_time = ?, me_time = ?, mcc_time = ?, total_time = ?, day_landings = ?, night_landings = ?,
-			night_time = ?, ifr_time = ?, pic_time = ?, co_pilot_time = ?, dual_time = ?, instructor_time = ?,
+			night_time = ?, ifr_time = ?, cc_time = ?, pic_time = ?, co_pilot_time = ?, dual_time = ?, instructor_time = ?,
 			sim_type = ?, sim_time = ?, pic_name = ?, remarks = ?, distance = ?, custom_fields = ?,
 			tags = ?
 		WHERE uuid = ?`
@@ -75,7 +73,7 @@ func (m *DBModel) UpdateFlightRecord(fr FlightRecord) error {
 		fr.Date, fr.Departure.Place, fr.Departure.Time,
 		fr.Arrival.Place, fr.Arrival.Time, fr.Aircraft.Model, fr.Aircraft.Reg,
 		fr.Time.SE, fr.Time.ME, fr.Time.MCC, fr.Time.Total, fr.Landings.Day, fr.Landings.Night,
-		fr.Time.Night, fr.Time.IFR, fr.Time.PIC, fr.Time.CoPilot, fr.Time.Dual, fr.Time.Instructor,
+		fr.Time.Night, fr.Time.IFR, fr.Time.CrossCountry, fr.Time.PIC, fr.Time.CoPilot, fr.Time.Dual, fr.Time.Instructor,
 		fr.SIM.Type, fr.SIM.Time, fr.PIC, fr.Remarks, fr.Distance, fr.CustomFields,
 		fr.Tags,
 		fr.UUID,
@@ -95,20 +93,20 @@ func (m *DBModel) InsertFlightRecord(fr FlightRecord) error {
 			(uuid, date, departure_place, departure_time,
 			arrival_place, arrival_time, aircraft_model, reg_name,
 			se_time, me_time, mcc_time, total_time, day_landings, night_landings,
-			night_time, ifr_time, pic_time, co_pilot_time, dual_time, instructor_time,
+			night_time, ifr_time, cc_time, pic_time, co_pilot_time, dual_time, instructor_time,
 			sim_type, sim_time, pic_name, remarks, distance, custom_fields,
 			tags)
 		VALUES (?, ?, ?, ?,
 		?, ?, ?, ?,
 		?, ?, ?, ?, ?, ?,
-		?, ?, ?, ?, ?, ?,
+		?, ?, ?, ?, ?, ?, ?,
 		?, ?, ?, ?, ?, ?,
 		?)`
 	_, err := m.DB.ExecContext(ctx, query,
 		fr.UUID, fr.Date, fr.Departure.Place, fr.Departure.Time,
 		fr.Arrival.Place, fr.Arrival.Time, fr.Aircraft.Model, fr.Aircraft.Reg,
 		fr.Time.SE, fr.Time.ME, fr.Time.MCC, fr.Time.Total, fr.Landings.Day, fr.Landings.Night,
-		fr.Time.Night, fr.Time.IFR, fr.Time.PIC, fr.Time.CoPilot, fr.Time.Dual, fr.Time.Instructor,
+		fr.Time.Night, fr.Time.IFR, fr.Time.CrossCountry, fr.Time.PIC, fr.Time.CoPilot, fr.Time.Dual, fr.Time.Instructor,
 		fr.SIM.Type, fr.SIM.Time, fr.PIC, fr.Remarks, fr.Distance, fr.CustomFields,
 		fr.Tags,
 	)
@@ -134,7 +132,7 @@ func (m *DBModel) GetFlightRecords() (flightRecords []FlightRecord, err error) {
 			uuid, rn, date, departure_place, departure_time,
 			arrival_place, arrival_time, aircraft_model, reg_name,
 			se_time, me_time, mcc_time, total_time, day_landings, night_landings,
-			night_time, ifr_time, pic_time, co_pilot_time, dual_time, instructor_time,
+			night_time, ifr_time, cc_time, pic_time, co_pilot_time, dual_time, instructor_time,
 			sim_type, sim_time, pic_name, remarks, distance, custom_fields,
 			has_track, attachments_count, tags, prev_uuid, next_uuid, new_pdf_page
 		FROM logbook_view
@@ -150,14 +148,13 @@ func (m *DBModel) GetFlightRecords() (flightRecords []FlightRecord, err error) {
 		err = rows.Scan(&fr.UUID, &fr.RecordNumber, &fr.Date, &fr.Departure.Place, &fr.Departure.Time,
 			&fr.Arrival.Place, &fr.Arrival.Time, &fr.Aircraft.Model, &fr.Aircraft.Reg,
 			&fr.Time.SE, &fr.Time.ME, &fr.Time.MCC, &fr.Time.Total, &fr.Landings.Day, &fr.Landings.Night,
-			&fr.Time.Night, &fr.Time.IFR, &fr.Time.PIC, &fr.Time.CoPilot, &fr.Time.Dual, &fr.Time.Instructor,
+			&fr.Time.Night, &fr.Time.IFR, &fr.Time.CrossCountry, &fr.Time.PIC, &fr.Time.CoPilot, &fr.Time.Dual, &fr.Time.Instructor,
 			&fr.SIM.Type, &fr.SIM.Time, &fr.PIC, &fr.Remarks, &fr.Distance, &fr.CustomFields,
 			&fr.HasTrack, &fr.AttachmentsCount, &fr.Tags, &fr.PrevUUID, &fr.NextUUID, &fr.NewPDFPage,
 		)
 		if err != nil {
 			return flightRecords, err
 		}
-		m.processFlightrecord(&fr)
 		flightRecords = append(flightRecords, fr)
 	}
 	if err = rows.Err(); err != nil {
@@ -177,7 +174,7 @@ func (m *DBModel) GetFlightRecordsForExport() (flightRecords []FlightRecord, err
 			uuid, date, departure_place, departure_time,
 			arrival_place, arrival_time, aircraft_model, reg_name,
 			se_time, me_time, mcc_time, total_time, day_landings, night_landings,
-			night_time, ifr_time, pic_time, co_pilot_time, dual_time, instructor_time,
+			night_time, ifr_time, cc_time, pic_time, co_pilot_time, dual_time, instructor_time,
 			sim_type, sim_time, pic_name, remarks, signature, custom_fields, new_pdf_page
 		FROM logbook_view
 		ORDER BY date desc, departure_time desc`)
@@ -192,13 +189,12 @@ func (m *DBModel) GetFlightRecordsForExport() (flightRecords []FlightRecord, err
 		err = rows.Scan(&fr.UUID, &fr.Date, &fr.Departure.Place, &fr.Departure.Time,
 			&fr.Arrival.Place, &fr.Arrival.Time, &fr.Aircraft.Model, &fr.Aircraft.Reg,
 			&fr.Time.SE, &fr.Time.ME, &fr.Time.MCC, &fr.Time.Total, &fr.Landings.Day, &fr.Landings.Night,
-			&fr.Time.Night, &fr.Time.IFR, &fr.Time.PIC, &fr.Time.CoPilot, &fr.Time.Dual, &fr.Time.Instructor,
+			&fr.Time.Night, &fr.Time.IFR, &fr.Time.CrossCountry, &fr.Time.PIC, &fr.Time.CoPilot, &fr.Time.Dual, &fr.Time.Instructor,
 			&fr.SIM.Type, &fr.SIM.Time, &fr.PIC, &fr.Remarks, &fr.Signature, &fr.CustomFields, &fr.NewPDFPage,
 		)
 		if err != nil {
 			return flightRecords, err
 		}
-		m.processFlightrecord(&fr)
 		flightRecords = append(flightRecords, fr)
 	}
 	if err = rows.Err(); err != nil {
@@ -230,7 +226,7 @@ func (m *DBModel) GetFlightRecordsForMap() (flightRecords []FlightRecord, err er
 			uuid, date,  departure_place, departure_time,
 			arrival_place, arrival_time, aircraft_model, reg_name,
 			se_time, me_time, mcc_time, total_time, day_landings, night_landings,
-			night_time, ifr_time, pic_time, co_pilot_time, dual_time, instructor_time,
+			night_time, ifr_time, cc_time, pic_time, co_pilot_time, dual_time, instructor_time,
 			sim_type, sim_time, pic_name, remarks, distance, track, custom_fields,
 			tags
 		FROM logbook_view
@@ -246,14 +242,13 @@ func (m *DBModel) GetFlightRecordsForMap() (flightRecords []FlightRecord, err er
 		err = rows.Scan(&fr.UUID, &fr.Date, &fr.Departure.Place, &fr.Departure.Time,
 			&fr.Arrival.Place, &fr.Arrival.Time, &fr.Aircraft.Model, &fr.Aircraft.Reg,
 			&fr.Time.SE, &fr.Time.ME, &fr.Time.MCC, &fr.Time.Total, &fr.Landings.Day, &fr.Landings.Night,
-			&fr.Time.Night, &fr.Time.IFR, &fr.Time.PIC, &fr.Time.CoPilot, &fr.Time.Dual, &fr.Time.Instructor,
+			&fr.Time.Night, &fr.Time.IFR, &fr.Time.CrossCountry, &fr.Time.PIC, &fr.Time.CoPilot, &fr.Time.Dual, &fr.Time.Instructor,
 			&fr.SIM.Type, &fr.SIM.Time, &fr.PIC, &fr.Remarks, &fr.Distance, &fr.Track, &fr.CustomFields,
 			&fr.Tags,
 		)
 		if err != nil {
 			return flightRecords, err
 		}
-		m.processFlightrecord(&fr)
 		flightRecords = append(flightRecords, fr)
 	}
 	if err = rows.Err(); err != nil {
