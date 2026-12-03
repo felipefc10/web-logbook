@@ -439,13 +439,19 @@ private fun ExcelFilterDialog(
     @Composable fun GroupRow(g: DateGroup, depth: Int) {
         val all = g.values.map { it.first }
         val on = all.all { it in selected }
+        val open = g.key in expanded
+        val state = when {
+            on -> ToggleableState.On
+            all.any { it in selected } -> ToggleableState.Indeterminate
+            else -> ToggleableState.Off
+        }
         Row(Modifier.fillMaxWidth().clickable { selected = if (on) selected - all.toSet() else selected + all }
             .padding(start = (depth * 20).dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton({ expanded = if (g.key in expanded) expanded - g.key else expanded + g.key }, Modifier.size(32.dp)) {
-                Icon(if (g.key in expanded) Icons.Outlined.ExpandMore else Icons.Outlined.ChevronRight,
-                    if (g.key in expanded) "Collapse ${g.label}" else "Expand ${g.label}")
+            IconButton({ expanded = if (open) expanded - g.key else expanded + g.key }, Modifier.size(32.dp)) {
+                Icon(if (open) Icons.Outlined.ExpandMore else Icons.Outlined.ChevronRight,
+                    if (open) "Collapse ${g.label}" else "Expand ${g.label}")
             }
-            TriStateCheckbox(if (on) ToggleableState.On else if (all.any { it in selected }) ToggleableState.Indeterminate else ToggleableState.Off, null)
+            TriStateCheckbox(state, null)
             Text(g.label, Modifier.weight(1f))
             Text("${g.count}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
         }
