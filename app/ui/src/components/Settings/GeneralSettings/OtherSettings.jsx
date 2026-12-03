@@ -119,7 +119,7 @@ export const OtherSettings = ({ settings, handleChange }) => {
               onChange={(e) => handleChange('export_cc_time', e.target.checked)}
             />
           }
-          label="Also in the PDF export (adds a column after IFR)"
+          label="Also in the PDF export (adds a column before MCC)"
           labelPlacement="start"
         />
       </Grid>

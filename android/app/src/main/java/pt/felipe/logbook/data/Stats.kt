@@ -9,10 +9,8 @@ import java.time.LocalDate
 // Ports of upstream's getStats / getTotalsByMonthAndYear / getTotalsByAircraft
 // (app/ui/src/util/helpers.jsx): the web logbook builds its stats in the browser.
 
-val STAT_TIMES = TIME_KEYS + "cc_time"
-
 class Totals(val key: String) {
-    val time = STAT_TIMES.associateWith { 0 }.toMutableMap()
+    val time = TIME_KEYS.associateWith { 0 }.toMutableMap()
     var landDay = 0
     var landNight = 0
     var sim = 0
@@ -20,7 +18,7 @@ class Totals(val key: String) {
     val custom = mutableMapOf<String, Double>()
 
     fun add(f: JsonObject, fields: List<JsonObject>) {
-        STAT_TIMES.forEach { time[it] = time.getValue(it) + f.int("time.$it") }
+        TIME_KEYS.forEach { time[it] = time.getValue(it) + f.int("time.$it") }
         landDay += f.int("landings.day"); landNight += f.int("landings.night")
         sim += f.int("sim.time"); distance += f.double("distance")
         val cf = customFieldsOf(f)

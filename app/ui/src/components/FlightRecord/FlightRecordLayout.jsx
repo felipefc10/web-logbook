@@ -53,9 +53,14 @@ export const FlightRecordLayout = ({ editing, layouts, setLayouts, children }) =
 
   // check for the custom fields which are not in the profile yet
   const layoutsF = useMemo(() => {
-    if (!customFields) return layouts;
-
     const result = Object.fromEntries(Object.entries(layouts).map(([breakpoint, items]) => [breakpoint, items.map((item) => ({ ...item }))]));
+
+    // fork: the cross-country field, as wide as IFR, at the end until it is moved
+    Object.values(result).forEach((layout) => {
+      if (layout.some((item) => item.i === 'time.cc_time')) return;
+      const w = layout.find((item) => item.i === 'time.ifr_time')?.w ?? 12;
+      layout.push({ i: 'time.cc_time', x: 0, y: Infinity, w, h: 1, minW: 4 });
+    });
 
     customFields?.forEach((field, index) => {
       Object.keys(result).forEach((breakpoint) => {

@@ -129,6 +129,7 @@ export const FlightRecordDetails = ({ flight, handleChange, setFlight }) => {
       "time.co_pilot_time": fieldNameF("cop"),
       "time.dual_time": fieldNameF("dual"),
       "time.instructor_time": fieldNameF("instr"),
+      "time.cc_time": "XC", // fork
       "sim.type": `${fieldNameF("fstd")} ${fieldNameF("sim_type")}`,
       "sim.time": `${fieldNameF("fstd")} ${fieldNameF("sim_time")}`,
       tags: fieldNameF("tags"),
@@ -146,6 +147,16 @@ export const FlightRecordDetails = ({ flight, handleChange, setFlight }) => {
       setFlight((prev) => ({ ...prev, time: { ...prev.time, pic_time: prev.time.total_time } }));
     }
   }, [flight.uuid, flight.pic_name, flight.time.pic_time, flight.time.total_time, setFlight, settings.self_pic_label])
+
+  // Fork: cross-country time, filled from the total when the flight lands away from its departure
+  // (also while the field is hidden, so stats and currency keep counting it)
+  const dep = flight.departure?.place;
+  const arr = flight.arrival?.place;
+  useEffect(() => {
+    if (flight.uuid === "new" && dep && arr && dep !== arr && flight.time.total_time && !flight.time.cc_time) {
+      setFlight((prev) => ({ ...prev, time: { ...prev.time, cc_time: prev.time.total_time } }));
+    }
+  }, [flight.uuid, dep, arr, flight.time.total_time, flight.time.cc_time, setFlight]);
 
   // Auto fill time fields
   useEffect(() => {
@@ -210,7 +221,7 @@ export const FlightRecordDetails = ({ flight, handleChange, setFlight }) => {
             <div key="pic_name">
               <PICNameField handleChange={handleChange} value={flight.pic_name ?? ""} />
             </div>
-            {TIME_FIELDS.map((field) => (
+            {[...TIME_FIELDS, ...(settings.show_cc_time ? ["time.cc_time"] : [])].map((field) => (
               <div key={field}>
                 <TimeField
                   id={field} label={labels[field]}

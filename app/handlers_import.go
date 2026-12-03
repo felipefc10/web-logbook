@@ -213,6 +213,11 @@ func (app *application) HandlerApiImportRun(w http.ResponseWriter, r *http.Reque
 				}
 			}
 
+			// fork: the import files have no cross-country time; use the rule the engine used before
+			if fr.Time.CrossCountry == 0 {
+				fr.Time.CrossCountry = models.CrossCountryOf(fr.Departure.Place, fr.Arrival.Place, fr.Tags, fr.Time.Total)
+			}
+
 			err = app.db.InsertFlightRecord(fr)
 			if err != nil {
 				statusMsg = fmt.Sprintf("Failed %s", fr.DisplayName())
