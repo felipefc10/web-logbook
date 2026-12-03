@@ -54,8 +54,9 @@ func (m *DBModel) Distance(departure, arrival string) float64 {
 }
 
 func (m *DBModel) processFlightrecord(fr *FlightRecord) {
-	// check for cross country flights
-	if fr.Departure.Place != fr.Arrival.Place {
+	// check for cross country flights; fork: a flight tagged "XC" counts too (a round trip with
+	// a landing away from the departure aerodrome)
+	if fr.Departure.Place != fr.Arrival.Place || hasTag(fr.Tags, "XC") {
 		fr.Time.CrossCountry = fr.Time.Total
 	} else {
 		fr.Time.CrossCountry = 0
@@ -133,4 +134,14 @@ func (m *DBModel) CreateDistanceCache() {
 	if err = rows.Err(); err != nil {
 		return
 	}
+}
+
+// hasTag tells whether the comma-separated tags hold tag, ignoring case and spaces.
+func hasTag(tags string, tag string) bool {
+	for _, t := range strings.Split(tags, ",") {
+		if strings.EqualFold(strings.TrimSpace(t), tag) {
+			return true
+		}
+	}
+	return false
 }

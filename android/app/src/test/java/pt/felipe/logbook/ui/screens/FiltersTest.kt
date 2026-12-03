@@ -46,4 +46,30 @@ class FiltersTest {
         assertEquals(list, decodeFilters(encodeFilters(list)))
         assertEquals(emptyList<LogFilter>(), decodeFilters(""))
     }
+
+    // Excel-style filter, sort and value list (fork).
+    private fun inList(field: String, vararg v: String) = LogFilter(field, "in", v.joinToString("$VALUE_SEP"))
+
+    @Test fun excelFilterKeepsTheTickedCells() {
+        assertEquals(listOf("a", "c"), ids(inList("departure_place", "LPPT", "LEMD")))
+        assertEquals(listOf("b", "c"), ids(inList("has_track", BLANK)))
+    }
+    @Test fun uuidsFilterKeepsTheListedFlights() = assertEquals(listOf("a", "c"), ids(LogFilter("uuid", "uuids", "c${VALUE_SEP}a")))
+    @Test fun excelFilterSurvivesSavingAndReading() {
+        val list = listOf(inList("departure_place", "LPPT", BLANK), LogFilter("uuid", "uuids", "a${VALUE_SEP}b"))
+        assertEquals(list, decodeFilters(encodeFilters(list)))
+    }
+    @Test fun distinctValuesWithCountsSortedAndBlanksLast() {
+        val place = cols[1]
+        assertEquals(listOf("LEMD" to 1, "LPPR" to 1, "LPPT" to 1), distinctValues(place, all))
+        assertEquals(listOf("⌖" to 1, BLANK to 2), distinctValues(cols[3], all))
+        val total = Col("t", "T", "", 10.dp, { it.int("time.total_time").toString() }, minutes = { it.int("time.total_time") })
+        assertEquals(listOf("0", "30", "90"), distinctValues(total, all).map { it.first }) // as numbers, not text
+    }
+    @Test fun sortsLikeExcel() {
+        assertEquals(listOf("c", "b", "a"), sortFlights(all, cols[2], ascending = true).map { it.str("uuid") })
+        assertEquals(listOf("c", "b", "a"), sortFlights(all, cols[0], ascending = false).map { it.str("uuid") })
+    }
+    @Test fun countsOnlyFiltersThatApply() =
+        assertEquals(2, activeFilters(listOf(inList("departure_place", "LPPT"), LogFilter("uuid", "uuids", "a"), LogFilter("gone", "contains", "x")), cols))
 }

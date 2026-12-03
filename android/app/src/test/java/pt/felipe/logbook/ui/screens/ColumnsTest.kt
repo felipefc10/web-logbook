@@ -11,9 +11,9 @@ class ColumnsTest {
     private fun col(f: String) = Col(f, f, "", 10.dp, { "" })
     private val all = listOf("date", "remarks", "tags", "custom_fields.x").map(::col)
 
-    @Test fun savedOrderFirstThenTheRestWithoutHidden() {
+    @Test fun savedOrderFirstAndAnUnlistedColumnBesideItsNeighbour() {
         val shown = visibleColumns(all, listOf("remarks", "gone", "date"), listOf("tags"))
-        assertEquals(listOf("remarks", "date", "custom_fields.x"), shown.map { it.field })
+        assertEquals(listOf("remarks", "custom_fields.x", "date"), shown.map { it.field })
     }
 
     @Test fun noProfileMeansEveryColumnInDefaultOrder() {
@@ -25,6 +25,6 @@ class ColumnsTest {
         val order = s.arr("logbook_profile.table_columns").map { it.str("") }
         assertEquals(listOf("tags", "date"), order)
         val hidden = s.arr("logbook_profile.table_hidden_columns").map { it.str("") }
-        assertEquals(listOf("tags", "date", "custom_fields.x"), visibleColumns(all, order, hidden).map { it.field })
+        assertEquals(listOf("tags", "custom_fields.x", "date"), visibleColumns(all, order, hidden).map { it.field })
     }
 }

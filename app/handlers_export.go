@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -91,12 +92,67 @@ func (app *application) HandlerApiUploadCustomTitle(w http.ResponseWriter, r *ht
 
 // HandlerExportLogbook serves the GET request for logbook export
 func (app *application) HandlerApiExportLogbook(w http.ResponseWriter, r *http.Request) {
-	format := chi.URLParam(r, "format")
+	app.exportLogbook(w, chi.URLParam(r, "format"), nil)
+}
 
+// exportSelection is the body of POST /api/export/{format} (fork addition): only these
+// flights go to the PDF. With CarryTotals the "previous" totals hold the previous experience
+// plus every flight older than the oldest chosen one, as on a printed page of the full logbook;
+// without it they start at zero.
+type exportSelection struct {
+	UUIDs       []string `json:"uuids"`
+	CarryTotals bool     `json:"carry_totals"`
+}
+
+// HandlerApiExportLogbookSelection exports only the chosen flights.
+func (app *application) HandlerApiExportLogbookSelection(w http.ResponseWriter, r *http.Request) {
+	var sel exportSelection
+	// A uuid is 36 bytes, so 8 MB holds far more flights than any logbook.
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8<<20)).Decode(&sel); err != nil {
+		app.handleError(w, err)
+		return
+	}
+	if len(sel.UUIDs) == 0 {
+		app.handleError(w, fmt.Errorf("no flights chosen for the export"))
+		return
+	}
+	app.exportLogbook(w, chi.URLParam(r, "format"), &sel)
+}
+
+// selectFlights keeps the chosen flights (newest first, as given) and sums every flight older
+// than the oldest chosen one.
+func selectFlights(records []models.FlightRecord, uuids []string) (chosen []models.FlightRecord, older models.FlightRecord) {
+	want := make(map[string]bool, len(uuids))
+	for _, u := range uuids {
+		want[u] = true
+	}
+	last := -1
+	for i, fr := range records {
+		if want[fr.UUID] {
+			chosen = append(chosen, fr)
+			last = i
+		}
+	}
+	for _, fr := range records[last+1:] {
+		older = models.CalculateTotals(older, fr)
+	}
+	return chosen, older
+}
+
+func (app *application) exportLogbook(w http.ResponseWriter, format string, sel *exportSelection) {
 	flightRecords, err := app.db.GetFlightRecordsForExport()
 	if err != nil {
 		app.handleError(w, err)
 		return
+	}
+
+	var older models.FlightRecord
+	if sel != nil {
+		flightRecords, older = selectFlights(flightRecords, sel.UUIDs)
+		if len(flightRecords) == 0 {
+			app.handleError(w, fmt.Errorf("none of the chosen flights is in the logbook"))
+			return
+		}
 	}
 
 	settings, err := app.db.GetSettings()
@@ -141,6 +197,13 @@ func (app *application) HandlerApiExportLogbook(w http.ResponseWriter, r *http.R
 		previousExperience.Landings.Day = settings.PreviousExperience.LandingsDay
 		previousExperience.Landings.Night = settings.PreviousExperience.LandingsNight
 		previousExperience.SIM.Time = settings.PreviousExperience.SimTime
+		if sel != nil {
+			if sel.CarryTotals {
+				previousExperience = models.CalculateTotals(previousExperience, older)
+			} else {
+				previousExperience = models.FlightRecord{}
+			}
+		}
 
 		// custom title
 		id := fmt.Sprintf("custom_title_%s", strings.ToLower(format))

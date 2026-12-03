@@ -1,6 +1,7 @@
 // MUI
 import Grid from "@mui/material/Grid";
 import FormControlLabel from "@mui/material/FormControlLabel";
+import Switch from "@mui/material/Switch";
 import ToggleButton from '@mui/material/ToggleButton';
 import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 // Custom
@@ -92,6 +93,20 @@ export const OtherSettings = ({ settings, handleChange }) => {
             </ToggleButtonGroup>
           }
           label="Logbook table totals view"
+          labelPlacement="start"
+        />
+      </Grid>
+      <Grid size={{ xs: 12, sm: 12, md: 12, lg: 12, xl: 12 }}>
+        {/* fork addition: cross-country time column, also on the Android app */}
+        <FormControlLabel
+          sx={{ m: 0, width: '100%', display: 'flex', justifyContent: 'space-between' }}
+          control={
+            <Switch
+              checked={!!settings.show_cc_time}
+              onChange={(e) => handleChange('show_cc_time', e.target.checked)}
+            />
+          }
+          label="Show cross-country time (XC) in the logbook"
           labelPlacement="start"
         />
       </Grid>

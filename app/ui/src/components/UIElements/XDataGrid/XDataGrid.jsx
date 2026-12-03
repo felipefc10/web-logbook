@@ -1,20 +1,16 @@
 import { useMemo, useDeferredValue, useEffect } from 'react';
 import { DataGrid } from '@mui/x-data-grid';
 import { useLocalStorageState, CODEC_JSON } from '../../../hooks/useLocalStorageState';
-import dayjs from 'dayjs';
-import isSameOrAfter from 'dayjs/plugin/isSameOrAfter';
-import isSameOrBefore from 'dayjs/plugin/isSameOrBefore';
 import XPagination from './XPagination';
 import XFooter from './XFooter';
 import XToolbar from './XToolbar';
 import XToolbarColumnsPanel from './XToolbarColumnsPanel';
 import XToolbarFilterPanel from './XToolbarFilterPanel';
 import { FilterProvider, useFilter } from './FilterContext';
+import { rowPasses } from './rowFilter';
+import { ExcelFilterProvider, withExcelHeaders } from './ExcelFilterHeader';
 import Box from '@mui/material/Box';
 import { styled } from '@mui/material/styles';
-
-dayjs.extend(isSameOrAfter);
-dayjs.extend(isSameOrBefore);
 
 const defaultPageSizeOptions = [5, 10, 15, 20, 25, 50, 75, 100, { value: -1, label: 'All' }]
 const defaultPageSize = defaultPageSizeOptions[3]
@@ -107,7 +103,7 @@ const StyledDataGrid = styled(DataGrid)(({ theme }) => {
 });
 
 
-const XDataGridContent = ({ apiRef, tableId, rows, columns, ...props }) => {
+const XDataGridContent = ({ apiRef, tableId, rows, columns, excelFilters, ...props }) => {
   const [paginationModel, setPaginationModel] = useLocalStorageState(`${tableId}-pagination`, { pageSize: defaultPageSize, page: 0 }, { codec: CODEC_JSON });
   const [columnsState, setColumnsState] = useLocalStorageState(`${tableId}-columns`, {}, { codec: CODEC_JSON });
 
@@ -146,59 +142,7 @@ const XDataGridContent = ({ apiRef, tableId, rows, columns, ...props }) => {
     if (!deferredFilterModel.items.length) {
       return rows;
     }
-
-    return rows.filter((row) => {
-      return deferredFilterModel.items.every((filter) => {
-        const { field, operator, value } = filter;
-        const column = columnMap.get(field);
-        if (!column) return true;
-
-        const rowValue = column.valueGetter ? column.valueGetter(row[field], row) : row[field];
-        const type = column.columnType || column.type;
-
-        const hasRowValue = rowValue !== null && rowValue !== undefined && rowValue !== '';
-
-        if (operator === 'contains') {
-          return String(rowValue || '').toLowerCase().includes(String(value).toLowerCase());
-        }
-
-        if (operator === 'equals') {
-          if (type === 'boolean') {
-            return !!rowValue === !!value;
-          }
-          if (type === 'autocomplete') {
-            const tags = rowValue.split(',').map((item) => item.trim()).filter(Boolean);
-            const selectedTags = Array.isArray(value) ? value : value.split(',').map((item) => item.trim()).filter(Boolean);
-            return selectedTags.every((tag) => tags.includes(tag));
-          }
-          return rowValue === value;
-        }
-
-        if (operator === '>=' || operator === '<=') {
-          if (!hasRowValue) return false;
-
-          if (type === 'number') {
-            const v = Number(value);
-            const rv = Number(rowValue);
-            return operator === '>=' ? rv >= v : rv <= v;
-          }
-
-          if (type === 'date') {
-            const v = dayjs(value);
-            const rv = dayjs(rowValue);
-            return operator === '>=' ? rv.isSameOrAfter(v, 'day') : rv.isSameOrBefore(v, 'day');
-          }
-
-          if (type === 'time') {
-            const v = Number(value);
-            const rv = Number(rowValue);
-            return operator === '>=' ? rv >= v : rv <= v;
-          }
-        }
-
-        return true;
-      });
-    });
+    return rows.filter((row) => rowPasses(row, deferredFilterModel.items, columnMap));
   }, [rows, deferredFilterModel, columnMap]);
 
   useEffect(() => {
@@ -239,6 +183,9 @@ const XDataGridContent = ({ apiRef, tableId, rows, columns, ...props }) => {
     };
   }, [columnsState, props.customColumnVisibilityModel]);
 
+  // Fork addition: a filter button on every column header, like Excel's.
+  const gridColumns = useMemo(() => (excelFilters ? withExcelHeaders(columns) : columns), [columns, excelFilters]);
+
   const columnsOrderKey = useMemo(() => columns.map(c => c.field).join('|'), [columns]);
 
   useEffect(() => {
@@ -250,6 +197,7 @@ const XDataGridContent = ({ apiRef, tableId, rows, columns, ...props }) => {
   }, [columnsOrderKey, apiRef]);
 
   return (
+    <ExcelFilterProvider rows={rows} columnMap={columnMap}>
     <Box sx={{ borderRadius: 1, border: '1px solid', borderColor: 'divider' }}>
       <StyledDataGrid
         sx={{
@@ -260,7 +208,7 @@ const XDataGridContent = ({ apiRef, tableId, rows, columns, ...props }) => {
         key={tableId}
         apiRef={apiRef}
         rows={filteredRows}
-        columns={columns}
+        columns={gridColumns}
         filterModel={quickFilterModel} // only for quick filter
         onFilterModelChange={setQuickFilterModel}
         rowHeight={38}
@@ -299,11 +247,14 @@ const XDataGridContent = ({ apiRef, tableId, rows, columns, ...props }) => {
         {...props}
       />
     </Box>
+    </ExcelFilterProvider>
   );
 };
 
-export const XDataGrid = (props) => (
+// aboveGrid (fork addition) is rendered above the table, inside its filters, so it can use useFilter.
+export const XDataGrid = ({ aboveGrid, ...props }) => (
   <FilterProvider storageKey={props.tableId}>
+    {aboveGrid}
     <XDataGridContent {...props} />
   </FilterProvider>
 );

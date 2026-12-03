@@ -66,6 +66,7 @@ fun SettingsScreen() {
                 listOf("DD/MM/YYYY", "YYYY-MM-DD", "MM/DD/YYYY").map { it to it }, { set("date_fields_format", it) })
             Select("Logbook table totals view", s.int("logbook_totals_view").toString(),
                 listOf("0" to "Standard", "1" to "Paper logbook"), { set("logbook_totals_view", it.toInt()) })
+            SwitchRow("Show cross-country time (XC) in the logbook", s.bool("show_cc_time"), { set("show_cc_time", it) })
         }
         Section("Licenses expiration") {
             SwitchRow("Show warning", s.bool("licenses_expiration.show_warning"), { set("licenses_expiration.show_warning", it) })

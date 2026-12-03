@@ -5,6 +5,7 @@ import Grid from "@mui/material/Grid";
 import LinearProgress from '@mui/material/LinearProgress';
 // Custom
 import FlightRecordDetails from "./FlightRecordDetails";
+import FlightChecks from "./FlightChecks";
 import { useErrorNotification } from "../../hooks/useAppNotifications";
 import { FLIGHT_INITIAL_STATE } from "../../constants/constants";
 import FlightMap from "../FlightMap/FlightMap";
@@ -77,6 +78,7 @@ export const FlightRecord = () => {
       {isLoading && <LinearProgress />}
       <Grid container spacing={1}>
         <Grid size={gridSize}>
+          <FlightChecks flight={flight} />
           <FlightRecordDetails flight={flight} handleChange={handleChange} setFlight={setFlight} />
           <Attachments id={id} />
           <FlightRecordPersons id={id} />
