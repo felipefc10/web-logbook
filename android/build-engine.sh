@@ -17,7 +17,8 @@ OUT=android/app/src/main/jniLibs
 build() { # abi goarch clang-prefix [extra go flags]
   mkdir -p "$OUT/$1"
   CGO_ENABLED=1 GOOS=android GOARCH="$2" CC="$BIN/$3-linux-android26-clang$EXT" \
-    go build -trimpath -ldflags="-s -w" ${4:-} -o "$OUT/$1/libwebengine.so" ./app
+    go build -buildmode=c-shared -trimpath -ldflags="-s -w" ${4:-} -o "$OUT/$1/libwebengine.so" ./app
+  rm -f "$OUT/$1/libwebengine.h" # the C header c-shared writes; the app needs only the library
 }
 # ABIS picks what to build: the phone (arm64-v8a) and, for the emulator, x86_64.
 # Release builds use ABIS=arm64-v8a so the APK carries no emulator engine.

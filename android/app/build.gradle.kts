@@ -62,10 +62,6 @@ android {
         }
     }
 
-    // The engine is an executable shipped as lib*.so: it must be extracted to
-    // the native library folder, where Android lets an app run it.
-    packaging { jniLibs { useLegacyPackaging = true } }
-
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
