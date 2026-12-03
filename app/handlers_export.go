@@ -197,6 +197,8 @@ func (app *application) exportLogbook(w http.ResponseWriter, format string, sel 
 		previousExperience.Landings.Day = settings.PreviousExperience.LandingsDay
 		previousExperience.Landings.Night = settings.PreviousExperience.LandingsNight
 		previousExperience.SIM.Time = settings.PreviousExperience.SimTime
+		previousExperience.Time.CrossCountry = settings.PreviousExperience.CrossCountry
+		exportSettings.CrossCountry = settings.ShowCrossCountry && settings.ExportCrossCountry
 		if sel != nil {
 			if sel.CarryTotals {
 				previousExperience = models.CalculateTotals(previousExperience, older)

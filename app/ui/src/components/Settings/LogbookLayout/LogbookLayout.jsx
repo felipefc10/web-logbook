@@ -35,12 +35,12 @@ export const LogbookLayout = ({ settings, handleChange, fieldName }) => {
     { field: 'me_time', category: fieldName("spt"), label: fieldName("me") },
     { field: 'mcc_time', label: fieldName("mcc") },
     { field: 'total_time', label: fieldName("total") },
-    ...(settings.show_cc_time ? [{ field: 'cc_time', label: 'Cross-country (XC)' }] : []), // fork
     { field: 'pic_name', label: fieldName("pic_name") },
     { field: 'landings_day', category: fieldName("landings"), label: fieldName("land_day") },
     { field: 'landings_night', category: fieldName("landings"), label: fieldName("land_night") },
     { field: 'night_time', category: fieldName("oct"), label: fieldName("night") },
     { field: 'ifr_time', category: fieldName("oct"), label: fieldName("ifr") },
+    ...(settings.show_cc_time ? [{ field: 'cc_time', category: fieldName("oct"), label: 'Cross-country (XC)' }] : []), // fork
     { field: 'pic_time', category: fieldName("pft"), label: fieldName("pic") },
     { field: 'co_pilot_time', category: fieldName("pft"), label: fieldName("cop") },
     { field: 'dual_time', category: fieldName("pft"), label: fieldName("dual") },

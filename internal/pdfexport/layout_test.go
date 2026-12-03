@@ -493,3 +493,38 @@ func TestCustomFieldPDFCategoryOverride(t *testing.T) {
 		t.Errorf("cf3 Category = %q, want %q", colMap["custom_fields."+cf3].Category, "Custom")
 	}
 }
+
+func TestCrossCountryGoesAfterIfr(t *testing.T) {
+	build := func(xc bool) []pdfColumn {
+		exp := &PDFExporter{Format: PDFA4, Export: models.ExportPDF{CrossCountry: xc}}
+		exp.buildLayout()
+		return exp.layout
+	}
+	plain, withXC := build(false), build(true)
+	if len(withXC) != len(plain)+1 {
+		t.Fatalf("XC should add one column: %d -> %d", len(plain), len(withXC))
+	}
+	var width, remarks, plainRemarks float64
+	for i, c := range withXC {
+		if c.Field == "cc_time" {
+			if i == 0 || withXC[i-1].Field != "ifr" {
+				t.Errorf("XC should follow IFR, follows %q", withXC[i-1].Field)
+			}
+			if c.Category != withXC[i-1].Category {
+				t.Errorf("XC category %q, IFR category %q", c.Category, withXC[i-1].Category)
+			}
+			width = c.Width
+		}
+		if c.Field == "remarks" {
+			remarks = c.Width
+		}
+	}
+	for _, c := range plain {
+		if c.Field == "remarks" {
+			plainRemarks = c.Width
+		}
+	}
+	if width <= 0 || remarks != plainRemarks-width {
+		t.Errorf("remarks should give XC its width: %v -> %v, XC %v", plainRemarks, remarks, width)
+	}
+}

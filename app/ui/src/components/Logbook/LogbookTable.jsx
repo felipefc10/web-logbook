@@ -110,12 +110,6 @@ export const LogbookTable = ({ data, isLoading, ...props }) => {
       ...createCustomFieldColumns({ category: fieldName("mcc"), ...customFieldsColumnsProps }),
       // total
       createTimeColumn({ field: "total_time", headerName: fieldName("total"), fieldFormat: timeFieldsFormat, isBulkEdit, handleRowUpdate }),
-      // fork: cross-country time (departure and arrival differ), worked out by the server, read only
-      ...(settings.show_cc_time ? [createTimeColumn({
-        field: "cc_time", headerName: "XC", fieldFormat: timeFieldsFormat,
-        valueGetter: (_value, row) => row.time?.cc_time ?? 0,
-        valueFormatter: (_value, row) => formatTimeField(row.time?.cc_time ?? 0, timeFieldsFormat),
-      })] : []),
       ...createCustomFieldColumns({ category: fieldName("total"), ...customFieldsColumnsProps }),
       // pic name
       createColumn({
@@ -129,6 +123,13 @@ export const LogbookTable = ({ data, isLoading, ...props }) => {
       // operation condition time
       createTimeColumn({ field: "night_time", headerName: fieldName("night"), width: 60, fieldFormat: timeFieldsFormat, isBulkEdit, handleRowUpdate }),
       createTimeColumn({ field: "ifr_time", headerName: fieldName("ifr"), width: 59, fieldFormat: timeFieldsFormat, isBulkEdit, handleRowUpdate }),
+      // fork: cross-country time, worked out by the server, read only. After IFR, between the flight
+      // conditions and the pilot function times, as in FAA logbooks.
+      ...(settings.show_cc_time ? [createTimeColumn({
+        field: "cc_time", headerName: "XC", fieldFormat: timeFieldsFormat,
+        valueGetter: (_value, row) => row.time?.cc_time ?? 0,
+        valueFormatter: (_value, row) => formatTimeField(row.time?.cc_time ?? 0, timeFieldsFormat),
+      })] : []),
       ...createCustomFieldColumns({ category: fieldName("oct"), ...customFieldsColumnsProps }),
       // pilot function time
       createTimeColumn({ field: "pic_time", headerName: fieldName("pic"), fieldFormat: timeFieldsFormat, isBulkEdit, handleRowUpdate }),
@@ -256,7 +257,7 @@ export const LogbookTable = ({ data, isLoading, ...props }) => {
         headerName: <TableHeader title={fieldName("oct")} />,
         headerAlign: 'center',
         children: [
-          { field: 'night_time' }, { field: 'ifr_time' },
+          { field: 'night_time' }, { field: 'ifr_time' }, ...(settings.show_cc_time ? [{ field: 'cc_time' }] : []),
           ...getCustomFieldColumnsForGrouping(customFields, fieldName("oct"))
         ],
       },
@@ -316,7 +317,7 @@ export const LogbookTable = ({ data, isLoading, ...props }) => {
         ],
       },
     ].filter(Boolean);
-  }, [isSettingsLoading, isCustomFieldsLoading, fieldName, customFields, customFieldsCategories]);
+  }, [isSettingsLoading, isCustomFieldsLoading, fieldName, customFields, customFieldsCategories, settings.show_cc_time]);
 
   const customActions = useMemo(() => (
     <>

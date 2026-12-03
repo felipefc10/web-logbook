@@ -67,6 +67,10 @@ fun SettingsScreen() {
             Select("Logbook table totals view", s.int("logbook_totals_view").toString(),
                 listOf("0" to "Standard", "1" to "Paper logbook"), { set("logbook_totals_view", it.toInt()) })
             SwitchRow("Show cross-country time (XC) in the logbook", s.bool("show_cc_time"), { set("show_cc_time", it) })
+            if (s.bool("show_cc_time")) {
+                SwitchRow("Also in the PDF export (adds a column after IFR)", s.bool("export_cc_time"), { set("export_cc_time", it) },
+                    Modifier.padding(start = 24.dp))
+            }
         }
         Section("Licenses expiration") {
             SwitchRow("Show warning", s.bool("licenses_expiration.show_warning"), { set("licenses_expiration.show_warning", it) })
