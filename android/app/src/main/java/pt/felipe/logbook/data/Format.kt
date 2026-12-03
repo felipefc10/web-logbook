@@ -45,13 +45,16 @@ fun maskTimeInput(raw: String, format: Int): String {
     return if (d.length > 2) d.dropLast(2) + ":" + d.takeLast(2) else d
 }
 
-/** Block time from HHMM departure and arrival; an earlier arrival is the next day. */
+/** Block time from HHMM departure and arrival; an earlier arrival is the next day. Anything else is null. */
 fun blockMinutes(dep: String, arr: String): Int? {
-    if (dep.length != 4 || arr.length != 4) return null
-    val d = (dep.take(2).toIntOrNull() ?: return null) * 60 + (dep.takeLast(2).toIntOrNull() ?: return null)
-    var a = (arr.take(2).toIntOrNull() ?: return null) * 60 + (arr.takeLast(2).toIntOrNull() ?: return null)
-    if (a < d) a += 24 * 60
-    return a - d
+    fun hhmm(t: String): Int? {
+        if (t.length != 4 || !t.all(Char::isDigit)) return null
+        val h = t.take(2).toInt(); val m = t.drop(2).toInt()
+        return if (h < 24 && m < 60) h * 60 + m else null
+    }
+    val d = hhmm(dep) ?: return null
+    val a = hhmm(arr) ?: return null
+    return (a - d + 1440) % 1440
 }
 
 /** Upstream's dayjs date formats (DD/MM/YYYY etc.) as java.time patterns. */

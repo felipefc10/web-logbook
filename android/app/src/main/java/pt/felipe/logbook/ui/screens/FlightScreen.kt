@@ -45,6 +45,7 @@ fun FlightScreen(id: String) {
     var signing by remember { mutableStateOf(false) }
     var signature by remember { mutableStateOf("") }
     var confirmDelete by remember { mutableStateOf(false) }
+    var confirmSave by remember { mutableStateOf(false) }
     val tf = Store.timeFormat
     val visibility = settings.obj("logbook_profile.fields_visibility")
     fun visible(key: String) = visibility[key]?.let { (it as? JsonPrimitive)?.content != "false" } ?: true
@@ -101,7 +102,9 @@ fun FlightScreen(id: String) {
         if (fl.str("track").isEmpty()) distance(fl).takeIf { it > 0 }?.let { flight = flight!!.with("distance", it) }
     }
 
-    fun save() = scope.act("Flight record saved") {
+    // Times that should add up and don't: shown while editing, and asked about on save.
+    val issues = checkFlight(f) { formatTime(it, Store.timeFormat, formatZero = true) }
+    fun doSave() = scope.act("Flight record saved") {
         val body = forApi(flight!!, fieldIds)
         if (f.str("uuid") == "new") {
             val newId = Store.api().post("/api/logbook/new", body).str("data")
@@ -116,6 +119,8 @@ fun FlightScreen(id: String) {
             Store.refresh()
         }
     }
+
+    fun save() { if (issues.isNotEmpty()) confirmSave = true else doSave() }
 
     val wide = LocalConfiguration.current.screenWidthDp >= 600
     val n: (String) -> String = { Store.fieldNameF(it) }
@@ -175,6 +180,13 @@ fun FlightScreen(id: String) {
             }
         },
     ) {
+        if (issues.isNotEmpty()) Surface(color = MaterialTheme.colorScheme.errorContainer, shape = MaterialTheme.shapes.medium,
+            modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(12.dp)) {
+                Text("Times don't add up", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onErrorContainer)
+                issues.forEach { Text("• ${it.message}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onErrorContainer) }
+            }
+        }
         Section("Flight") {
             val cols = if (wide) 4 else 2
             @Composable fun RowScope.cell(content: @Composable () -> Unit) = Box(Modifier.weight(1f)) { content() }
@@ -278,6 +290,8 @@ fun FlightScreen(id: String) {
             signature = sig
         }
     }, { signing = false })
+    if (confirmSave) Confirm("Times don't add up", issues.joinToString("\n") { "• ${it.message}" } + "\n\nSave anyway?",
+        confirm = "Save anyway", onConfirm = ::doSave, onDismiss = { confirmSave = false })
     if (confirmDelete) Confirm("Delete flight record", "Delete ${route(f)} on ${formatDate(f.str("date"), Store.dateFormat)}?", onConfirm = {
         scope.act("Flight record deleted") {
             Store.api().delete("/api/logbook/${f.str("uuid")}")

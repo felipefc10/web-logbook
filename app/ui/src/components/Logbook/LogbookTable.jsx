@@ -20,7 +20,9 @@ import TableHeader from '../UIElements/TableHeader';
 import CSVExportButton from '../UIElements/CSVExportButton';
 import PDFExportButton from './PDFExportButton';
 import { formatTimeField } from '../../util/helpers';
+import { mergeColumnOrder } from '../../util/columnOrder';
 import BulkEditButtons from './BulkEditButtons';
+import LogbookChecks from './LogbookChecks';
 import AircraftTypeCell from './EditCells/AircraftTypeCell';
 import AircraftRegCell from './EditCells/AircraftRegCell';
 import TagCell from './EditCells/TagCell';
@@ -107,6 +109,12 @@ export const LogbookTable = ({ data, isLoading, ...props }) => {
       ...createCustomFieldColumns({ category: fieldName("mcc"), ...customFieldsColumnsProps }),
       // total
       createTimeColumn({ field: "total_time", headerName: fieldName("total"), fieldFormat: timeFieldsFormat, isBulkEdit, handleRowUpdate }),
+      // fork: cross-country time (departure and arrival differ), worked out by the server, read only
+      ...(settings.show_cc_time ? [createTimeColumn({
+        field: "cc_time", headerName: "XC", fieldFormat: timeFieldsFormat,
+        valueGetter: (_value, row) => row.time?.cc_time ?? 0,
+        valueFormatter: (_value, row) => formatTimeField(row.time?.cc_time ?? 0, timeFieldsFormat),
+      })] : []),
       ...createCustomFieldColumns({ category: fieldName("total"), ...customFieldsColumnsProps }),
       // pic name
       createColumn({
@@ -160,15 +168,17 @@ export const LogbookTable = ({ data, isLoading, ...props }) => {
         ...(isBulkEdit ? { renderCell: (params) => <TagCell params={params} callBackFunction={handleRowUpdate} /> } : {}),
       }),
     ].map(col => ({ ...col, sortable: col.field === 'date' || col.field === 'record_number' }));
-  }, [isSettingsLoading, isCustomFieldsLoading, fieldName, timeFieldsFormat, dateFieldsFormat, isBulkEdit, handleRowUpdate, customFieldsColumnsProps, customFieldsCategories, props.isImportTable]);
+  }, [isSettingsLoading, isCustomFieldsLoading, fieldName, timeFieldsFormat, dateFieldsFormat, isBulkEdit, handleRowUpdate, customFieldsColumnsProps, customFieldsCategories, props.isImportTable, settings.show_cc_time]);
 
   const orderedColumns = useMemo(() => {
     const order = logbookProfile.tableColumns;
     if (!order?.length) return columns;
 
+    // Fork: the Settings > Logbook layout rule (util/columnOrder.js), so a column added later, like XC, still shows.
     const byField = new Map(columns.map(c => [c.field, c]));
-    return order.map(f => byField.get(f)).filter(Boolean);
-  }, [columns, logbookProfile.tableColumns]);
+    const hidden = settings.logbook_profile?.table_hidden_columns ?? [];
+    return mergeColumnOrder(columns.map(c => c.field), order, hidden).map(f => byField.get(f));
+  }, [columns, logbookProfile.tableColumns, settings.logbook_profile?.table_hidden_columns]);
 
   const columnGroupingModel = useMemo(() => {
     if (isCustomFieldsLoading || isSettingsLoading) {
@@ -310,13 +320,15 @@ export const LogbookTable = ({ data, isLoading, ...props }) => {
     <>
       <NewFlightRecordButton />
       <CSVExportButton apiRef={apiRef} type="logbook" />
-      <PDFExportButton />
+      <PDFExportButton apiRef={apiRef} total={data?.length ?? 0} />
       <BulkEditButtons
         isBulkEdit={isBulkEdit} setIsBulkEdit={setIsBulkEdit}
         setUpdatedRows={setUpdatedRows} updatedRows={updatedRows}
         apiRef={apiRef} data={data} setIsUpdating={setIsUpdating} />
     </>
   ), [apiRef, isBulkEdit, setIsBulkEdit, updatedRows, data]);
+
+  const checks = useMemo(() => (props.isImportTable ? null : <LogbookChecks data={data} />), [data, props.isImportTable]);
 
   const getRowClassName = useCallback(params => updatedRows.includes(params.id) ? "row--edited" : "", [updatedRows]);
 
@@ -330,6 +342,8 @@ export const LogbookTable = ({ data, isLoading, ...props }) => {
       rows={data}
       columns={orderedColumns}
       columnGroupingModel={columnGroupingModel}
+      excelFilters={!isBulkEdit}
+      aboveGrid={checks}
       pageSizeOptions={paginationOptions}
       getRowId={(row) => row.uuid}
       footerFieldIdTotalLabel='aircraft_reg'

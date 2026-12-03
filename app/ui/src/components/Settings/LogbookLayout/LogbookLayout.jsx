@@ -14,6 +14,7 @@ import CardHeader from '../../UIElements/CardHeader';
 import SaveProfileButton from './SaveProfileButton';
 import useCustomFields from '../../../hooks/useCustomFields';
 import { AvailableColumnList, SortableColumnList } from '../../UIElements/SortableColumnList';
+import { mergeColumnOrder } from '../../../util/columnOrder';
 
 const TABLE_COLUMNS_PATH = 'logbook_profile.table_columns';
 const HIDDEN_COLUMNS_PATH = 'logbook_profile.table_hidden_columns';
@@ -34,6 +35,7 @@ export const LogbookLayout = ({ settings, handleChange, fieldName }) => {
     { field: 'me_time', category: fieldName("spt"), label: fieldName("me") },
     { field: 'mcc_time', label: fieldName("mcc") },
     { field: 'total_time', label: fieldName("total") },
+    ...(settings.show_cc_time ? [{ field: 'cc_time', label: 'Cross-country (XC)' }] : []), // fork
     { field: 'pic_name', label: fieldName("pic_name") },
     { field: 'landings_day', category: fieldName("landings"), label: fieldName("land_day") },
     { field: 'landings_night', category: fieldName("landings"), label: fieldName("land_night") },
@@ -49,7 +51,7 @@ export const LogbookLayout = ({ settings, handleChange, fieldName }) => {
     { field: 'has_track', category: "Misc", label: 'Track' },
     { field: 'has_attachment', category: "Misc", label: 'Attachment' },
     { field: 'tags', category: "Misc", label: fieldName("tags") },
-  ]), [fieldName]);
+  ]), [fieldName, settings.show_cc_time]);
 
   const allColumns = useMemo(() => {
     const customColumns =
@@ -69,25 +71,8 @@ export const LogbookLayout = ({ settings, handleChange, fieldName }) => {
 
   const visibleColumns = useMemo(() => {
     const allMap = new Map(allColumns.map((column) => [column.field, column]));
-
-    const hiddenSet = new Set(hiddenColumns);
-
-    const ordered = savedOrder
-      .filter((field) => allMap.has(field) && !hiddenSet.has(field))
-      .map((field) => allMap.get(field));
-
-    const included = new Set(ordered.map((column) => column.field));
-
-    for (const column of allColumns) {
-      if (
-        !included.has(column.field) &&
-        !hiddenSet.has(column.field)
-      ) {
-        ordered.push(column);
-      }
-    }
-
-    return ordered;
+    // Fork: shared with the logbook table (util/columnOrder.js).
+    return mergeColumnOrder(allColumns.map((c) => c.field), savedOrder, hiddenColumns).map((f) => allMap.get(f));
   }, [allColumns, savedOrder, hiddenColumns]);
 
   const availableColumns = useMemo(() => {

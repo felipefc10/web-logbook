@@ -260,6 +260,7 @@ type Settings struct {
 	LogbookPagination     string        `json:"logbook_pagination"`
 	SelfPICLabel          string        `json:"self_pic_label"`
 	LogbookTotalsView     byte          `json:"logbook_totals_view"`
+	ShowCrossCountry      bool          `json:"show_cc_time"` // fork: cross-country time column in the logbook
 	TimeFieldsAutoFormat  byte          `json:"time_fields_auto_format"`
 	DateFieldsFormat      string        `json:"date_fields_format"`
 	EnableCustomNames     bool          `json:"enable_custom_names"`

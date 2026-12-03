@@ -130,6 +130,7 @@ func (app *application) routes() *chi.Mux {
 		// export
 		r.Route("/export", func(r chi.Router) {
 			r.Get("/{format}", app.HandlerApiExportLogbook)
+			r.Post("/{format}", app.HandlerApiExportLogbookSelection) // fork: chosen flights only
 			r.Post("/custom-title", app.HandlerApiUploadCustomTitle)
 		})
 
