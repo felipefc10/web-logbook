@@ -142,6 +142,8 @@ func (app *application) routes() *chi.Mux {
 		// currency
 		r.Route("/currency", func(r chi.Router) {
 			r.Get("/list", app.HandlerApiCurrencytList)
+			r.Get("/presets", app.HandlerApiCurrencyPresets)     // fork: ready-made rules
+			r.Post("/presets", app.HandlerApiCurrencyPresetsAdd) // fork
 			r.Get("/{uuid}", app.HandlerApiCurrencyGet)
 			r.Post("/new", app.HandlerApiCurrencyNew)
 			r.Put("/{uuid}", app.HandlerApiCurrencyUpdate)

@@ -7,6 +7,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.PlaylistAdd
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -48,12 +49,13 @@ fun CurrencyScreen() {
     val aircrafts by Store.aircrafts.collectAsState()
     var rules by remember { mutableStateOf<List<JsonObject>>(emptyList()) }
     var editing by remember { mutableStateOf<JsonObject?>(null) }
+    var presets by remember { mutableStateOf(false) }
     suspend fun load() { rules = Store.api().get("/api/currency/list").list.filterIsInstance<JsonObject>() }
     LaunchedEffect(Unit) { scope.act { load() } }
     val tf = Store.timeFormat
     val metrics = currencyMetrics().toMap()
 
-    Page("Currency", fab = { FloatingActionButton({ editing = newCurrency() }) { Icon(Icons.Outlined.Add, "New currency") } }) {
+    Page("Currency", actions = { IconButton({ presets = true }) { Icon(Icons.Outlined.PlaylistAdd, "Add EASA presets") } }, fab = { FloatingActionButton({ editing = newCurrency() }) { Icon(Icons.Outlined.Add, "New currency") } }) {
         if (rules.isEmpty()) Text("No currency rules yet.")
         rules.forEach { rule ->
             val r = remember(rule, flights, aircrafts) { evaluateCurrency(flights, rule, aircrafts) }
@@ -90,6 +92,51 @@ fun CurrencyScreen() {
         }
     }
     editing?.let { e -> CurrencyDialog(e, onDismiss = { editing = null }, onSaved = { editing = null; scope.act { load() } }) }
+    if (presets) PresetsDialog(onDismiss = { presets = false }, onSaved = { presets = false; scope.act { load() } })
+}
+
+/** Fork: adds the EASA Part-FCL aeroplane rules the engine offers in one go, as on the web. */
+@Composable
+private fun PresetsDialog(onDismiss: () -> Unit, onSaved: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var presets by remember { mutableStateOf<List<JsonObject>>(emptyList()) }
+    var chosen by remember { mutableStateOf(emptySet<String>()) }
+    LaunchedEffect(Unit) {
+        scope.act {
+            presets = Store.api().get("/api/currency/presets").list.filterIsInstance<JsonObject>()
+            chosen = presets.filter { it.bool("default") && !it.bool("added") }.map { it.str("id") }.toSet()
+        }
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("EASA currency (aeroplanes)") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                presets.forEach { p ->
+                    val id = p.str("id")
+                    val added = p.bool("added")
+                    Row(Modifier.fillMaxWidth().clickable(enabled = !added) { chosen = if (id in chosen) chosen - id else chosen + id }) {
+                        Checkbox(added || id in chosen, null, enabled = !added)
+                        Column(Modifier.padding(start = 8.dp)) {
+                            Text(p.str("rule.name") + if (added) " (already added)" else "", fontWeight = FontWeight.SemiBold)
+                            Text(p.str("description"), style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
+                Text("Rating expiry dates (SEP 24 months, MEP and IR 12 months), proficiency checks and the medical are dates, " +
+                    "not flight experience: keep them on the Licensing page.", style = MaterialTheme.typography.bodySmall)
+            }
+        },
+        confirmButton = {
+            Button({
+                scope.act("Currency rules added") {
+                    Store.api().post("/api/currency/presets", jsonOf("ids" to chosen.toList()))
+                    onSaved()
+                }
+            }, enabled = chosen.isNotEmpty()) { Text(if (chosen.isEmpty()) "Add" else "Add ${chosen.size}") }
+        },
+        dismissButton = { TextButton(onDismiss) { Text("Cancel") } },
+    )
 }
 
 @Composable

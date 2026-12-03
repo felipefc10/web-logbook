@@ -48,3 +48,23 @@ export const deleteCurrency = async ({ uuid }) => {
   };
   return await handleFetch(url, options, 'Cannot delete currency');
 }
+// Fork: ready-made EASA rules.
+export const fetchCurrencyPresets = async ({ signal }) => {
+  const url = `${API_URL}/currency/presets`;
+  const options = {
+    method: 'GET',
+    headers: { 'Authorization': `Bearer ${getAuthToken()}` },
+    signal: signal,
+  };
+  return await handleFetch(url, options, 'Cannot fetch currency presets');
+}
+
+export const addCurrencyPresets = async ({ ids }) => {
+  const url = `${API_URL}/currency/presets`;
+  const options = {
+    method: 'POST',
+    headers: { 'Authorization': `Bearer ${getAuthToken()}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ids }),
+  };
+  return await handleFetch(url, options, 'Cannot add currency presets');
+}
