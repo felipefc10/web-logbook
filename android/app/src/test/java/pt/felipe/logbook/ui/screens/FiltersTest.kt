@@ -72,4 +72,13 @@ class FiltersTest {
     }
     @Test fun countsOnlyFiltersThatApply() =
         assertEquals(2, activeFilters(listOf(inList("departure_place", "LPPT"), LogFilter("uuid", "uuids", "a"), LogFilter("gone", "contains", "x")), cols))
+    @Test fun groupsDatesByYearAndMonthWithBlanksApart() {
+        val values = listOf("01/03/2024" to 2, "15/03/2024" to 1, "10/01/2026" to 1, BLANK to 3)
+        val iso = mapOf("01/03/2024" to "2024-03-01", "15/03/2024" to "2024-03-15", "10/01/2026" to "2026-01-10")
+        val (years, blanks) = groupDates(values, iso)
+        assertEquals(listOf("2024" to 3, "2026" to 1), years.map { it.label to it.count })
+        assertEquals(listOf("March"), years[0].months.map { it.label })
+        assertEquals(listOf("01/03/2024", "15/03/2024"), years[0].months[0].values.map { it.first })
+        assertEquals(listOf(BLANK to 3), blanks)
+    }
 }

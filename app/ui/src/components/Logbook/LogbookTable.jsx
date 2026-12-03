@@ -21,6 +21,7 @@ import CSVExportButton from '../UIElements/CSVExportButton';
 import PDFExportButton from './PDFExportButton';
 import { formatTimeField } from '../../util/helpers';
 import { mergeColumnOrder } from '../../util/columnOrder';
+import { compareMinutes } from '../UIElements/XDataGrid/excelFilter';
 import BulkEditButtons from './BulkEditButtons';
 import LogbookChecks from './LogbookChecks';
 import AircraftTypeCell from './EditCells/AircraftTypeCell';
@@ -167,7 +168,8 @@ export const LogbookTable = ({ data, isLoading, ...props }) => {
         field: "tags", type: "autocomplete", headerName: fieldName("tags"), align: 'left',
         ...(isBulkEdit ? { renderCell: (params) => <TagCell params={params} callBackFunction={handleRowUpdate} /> } : {}),
       }),
-    ].map(col => ({ ...col, sortable: col.field === 'date' || col.field === 'record_number' }));
+    // Fork: every column sorts (upstream: only date and #); times as minutes, even when stored as text.
+    ].map(col => (col.type === 'time' ? { ...col, sortComparator: compareMinutes } : col));
   }, [isSettingsLoading, isCustomFieldsLoading, fieldName, timeFieldsFormat, dateFieldsFormat, isBulkEdit, handleRowUpdate, customFieldsColumnsProps, customFieldsCategories, props.isImportTable, settings.show_cc_time]);
 
   const orderedColumns = useMemo(() => {

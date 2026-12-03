@@ -2,6 +2,7 @@
 // column's values (only those of the rows the other filters keep), with a search box and
 // "Select all"; OK keeps the rows whose value is ticked.
 import { createContext, useContext, useMemo, useState } from 'react';
+import { gridSortModelSelector, useGridApiContext, useGridSelector } from '@mui/x-data-grid';
 // MUI
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
@@ -16,11 +17,15 @@ import Stack from '@mui/material/Stack';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 // MUI Icons
+import ArrowDownwardIcon from '@mui/icons-material/ArrowDownward';
 import ArrowDropDownIcon from '@mui/icons-material/ArrowDropDown';
+import ArrowUpwardIcon from '@mui/icons-material/ArrowUpward';
+import ChevronRightIcon from '@mui/icons-material/ChevronRight';
+import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import FilterAltIcon from '@mui/icons-material/FilterAlt';
 // Custom
 import { useFilter } from './FilterContext';
-import { distinctValues } from './excelFilter';
+import { distinctValues, groupDates } from './excelFilter';
 import { rowPasses } from './rowFilter';
 
 const ExcelFilterContext = createContext({ rows: [], columnMap: new Map() });
@@ -29,6 +34,23 @@ export const ExcelFilterProvider = ({ rows, columnMap, children }) => {
   const value = useMemo(() => ({ rows: rows ?? [], columnMap }), [rows, columnMap]);
   return <ExcelFilterContext.Provider value={value}>{children}</ExcelFilterContext.Provider>;
 };
+
+// One line of the list: optional expand arrow, (tri-state) checkbox, label and count.
+const ValueRow = ({ depth = 0, label, count, checked, indeterminate = false, onToggle, expanded, onExpand }) => (
+  <ListItemButton dense onClick={onToggle} sx={{ pl: 1 + depth * 2 }}>
+    {onExpand ? (
+      <IconButton size="small" sx={{ p: 0, mr: 0.5 }} aria-label={expanded ? `Collapse ${label}` : `Expand ${label}`}
+        onClick={(e) => { e.stopPropagation(); onExpand(); }}>
+        {expanded ? <ExpandMoreIcon fontSize="small" /> : <ChevronRightIcon fontSize="small" />}
+      </IconButton>
+    ) : depth > 0 && <Box sx={{ width: 24, flexShrink: 0 }} />}
+    <ListItemIcon sx={{ minWidth: 32 }}>
+      <Checkbox edge="start" size="small" checked={checked} indeterminate={!checked && indeterminate} disableRipple />
+    </ListItemIcon>
+    <ListItemText primary={label} />
+    <Typography variant="caption" color="text.secondary">{count}</Typography>
+  </ListItemButton>
+);
 
 const ExcelFilterList = ({ column, current, values, onApply, onClose }) => {
   const [search, setSearch] = useState('');
@@ -45,11 +67,34 @@ const ExcelFilterList = ({ column, current, values, onApply, onClose }) => {
     if (next.has(value)) next.delete(value); else next.add(value);
     return next;
   });
-  const toggleAll = () => setSelected((prev) => {
+  // Ticks or unticks a group of values (all visible ones, a year or a month) together.
+  const toggleGroup = (group) => setSelected((prev) => {
     const next = new Set(prev);
-    visible.forEach((v) => (allVisible ? next.delete(v.value) : next.add(v.value)));
+    const on = group.every((v) => prev.has(v.value));
+    group.forEach((v) => (on ? next.delete(v.value) : next.add(v.value)));
     return next;
   });
+  const toggleAll = () => toggleGroup(visible);
+
+  // Dates list as Excel's tree (year, month, day) unless a search narrows them.
+  const [expanded, setExpanded] = useState(() => new Set());
+  const expand = (key) => setExpanded((prev) => {
+    const next = new Set(prev);
+    if (next.has(key)) next.delete(key); else next.add(key);
+    return next;
+  });
+  const tree = column.type === 'date' && !search ? groupDates(values) : null;
+  const groupRow = (key, label, group, count, depth) => {
+    const on = group.every((v) => selected.has(v.value));
+    return (
+      <ValueRow key={key} depth={depth} label={label} count={count} checked={on}
+        indeterminate={group.some((v) => selected.has(v.value))} onToggle={() => toggleGroup(group)}
+        expanded={expanded.has(key)} onExpand={() => expand(key)} />
+    );
+  };
+  const valueRow = (v, depth = 0) => (
+    <ValueRow key={v.value} depth={depth} label={v.value} count={v.count} checked={selected.has(v.value)} onToggle={() => toggle(v.value)} />
+  );
 
   // As in Excel, a search narrows the filter to the matching values that are ticked.
   const chosen = (search ? visible : values).map((v) => v.value).filter((v) => selected.has(v));
@@ -66,15 +111,23 @@ const ExcelFilterList = ({ column, current, values, onApply, onClose }) => {
           </ListItemIcon>
           <ListItemText primary={search ? '(Select all search results)' : '(Select all)'} />
         </ListItemButton>
-        {visible.map((v) => (
-          <ListItemButton key={v.value} dense onClick={() => toggle(v.value)}>
-            <ListItemIcon sx={{ minWidth: 32 }}>
-              <Checkbox edge="start" size="small" checked={selected.has(v.value)} disableRipple />
-            </ListItemIcon>
-            <ListItemText primary={v.value} />
-            <Typography variant="caption" color="text.secondary">{v.count}</Typography>
-          </ListItemButton>
-        ))}
+        {tree ? [
+          ...tree.years.flatMap((y) => {
+            const yValues = y.months.flatMap((m) => m.values);
+            const yKey = `${y.year}`;
+            return [
+              groupRow(yKey, yKey, yValues, y.count, 0),
+              ...(expanded.has(yKey) ? y.months.flatMap((m) => {
+                const mKey = `${y.year}-${m.month}`;
+                return [
+                  groupRow(mKey, m.label, m.values, m.count, 1),
+                  ...(expanded.has(mKey) ? m.values.map((v) => valueRow(v, 2)) : []),
+                ];
+              }) : []),
+            ];
+          }),
+          ...tree.blanks.map((v) => valueRow(v)),
+        ] : visible.map((v) => valueRow(v))}
       </List>
       <Stack direction="row" spacing={1} sx={{ mt: 1, justifyContent: 'flex-end' }}>
         <Button size="small" onClick={() => onApply(null)} disabled={!current}>Clear</Button>
@@ -90,6 +143,8 @@ const ExcelHeader = ({ colDef }) => {
   const { filterModel, updateFilter } = useFilter();
   const [anchor, setAnchor] = useState(null);
   const column = columnMap.get(colDef.field) ?? colDef;
+  const sort = useGridSelector(useGridApiContext(), gridSortModelSelector).find((m) => m.field === colDef.field)?.sort;
+  const SortIcon = sort === 'asc' ? ArrowUpwardIcon : ArrowDownwardIcon;
 
   const current = filterModel.items.find((i) => i.field === colDef.field && i.operator === 'in')?.value ?? null;
   const values = useMemo(() => {
@@ -103,6 +158,8 @@ const ExcelHeader = ({ colDef }) => {
 
   return (
     <Box sx={{ position: 'relative', display: 'flex', alignItems: 'center', minWidth: 0, width: '100%', justifyContent: 'center' }}>
+      {/* The grid's own sort arrow takes too much room in narrow columns, so it is drawn here, over the left edge. */}
+      {sort && <SortIcon sx={{ fontSize: 12, position: 'absolute', left: 0 }} color="primary" aria-label={`Sorted ${sort === 'asc' ? 'ascending' : 'descending'}`} />}
       <Box sx={{ overflow: 'hidden', textOverflow: 'ellipsis', fontWeight: 600 }}>{colDef.headerName}</Box>
       {/* Over the header's right edge, so narrow columns keep their title; shown on hover or when on. */}
       <IconButton
@@ -135,5 +192,6 @@ const ExcelHeader = ({ colDef }) => {
 // eslint-disable-next-line react-refresh/only-export-components
 export const withExcelHeaders = (columns) => columns.map((c) => ({
   ...c,
+  headerClassName: [c.headerClassName, 'excel-header'].filter(Boolean).join(' '),
   renderHeader: (params) => <ExcelHeader colDef={params.colDef} />,
 }));
