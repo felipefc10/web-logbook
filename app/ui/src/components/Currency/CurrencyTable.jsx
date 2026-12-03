@@ -13,6 +13,7 @@ import { evaluateCurrency, formatCurrencyValue, timeframeUnitOptions, getCurrenc
 import { calculateExpiry } from '../Licensing/helpers';
 import dayjs from 'dayjs';
 import NewCurrencyButton from './NewCurrencyButton';
+import PresetsButton from './PresetsButton';
 import EditCurrencyButton from './EditCurrencyButton';
 import DeleteCurrencyButton from './DeleteCurrencyButton';
 import HelpButton from './HelpButton';
@@ -49,7 +50,8 @@ const MetricCell = ({ row, metricOptions }) => {
       <Typography>{mainLabel}</Typography>
       {subMetrics.map((sub, i) => {
         const subLabel = getLabel(sub.metric, metricOptions);
-        const formattedTarget = formatCurrencyValue(sub.target_value, sub.metric);
+        // Fork fix: the target is in hours for time metrics, as in the status column.
+        const formattedTarget = formatCurrencyValue(isTimeMetric(sub.metric, sub.target_value), sub.metric);
         return (
           <Typography key={sub.id || i} variant="caption" color="text.secondary">
             ↳ {subLabel} {sub.comparison} {formattedTarget}
@@ -255,6 +257,7 @@ export const CurrencyTable = ({ logbookData, currencyData, aircrafts }) => {
   const customActions = useMemo(() => (
     <>
       <NewCurrencyButton />
+      <PresetsButton />
       <HelpButton />
     </>
   ), []);
