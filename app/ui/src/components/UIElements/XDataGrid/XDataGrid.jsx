@@ -20,6 +20,8 @@ const StyledDataGrid = styled(DataGrid)(({ theme }) => {
 
   return {
     border: 0,
+    // Fork: Excel-style headers draw their own sort arrow (ExcelFilterHeader.jsx).
+    '& .excel-header .MuiDataGrid-iconButtonContainer': { display: 'none' },
     backgroundColor: theme.palette.background.paper,
     color: isLight ? 'rgba(0,0,0,0.85)' : 'rgba(255,255,255,0.85)',
     fontFamily: [

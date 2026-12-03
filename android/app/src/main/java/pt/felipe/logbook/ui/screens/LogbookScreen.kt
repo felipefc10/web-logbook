@@ -14,6 +14,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.ArrowDownward
 import androidx.compose.material.icons.outlined.ArrowUpward
+import androidx.compose.material.icons.outlined.ChevronRight
+import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.FilterAlt
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.PictureAsPdf
@@ -124,6 +126,27 @@ fun distinctValues(c: Col, flights: List<JsonObject>): List<Pair<String, Int>> {
 fun sortFlights(flights: List<JsonObject>, c: Col, ascending: Boolean): List<JsonObject> {
     val sorted = flights.sortedWith { a, b -> compareKeys(sortKey(c, a), sortKey(c, b)) }
     return if (ascending) sorted else sorted.reversed()
+}
+
+/** A year or month of Excel's date tree, with the day values under it and their total count. */
+data class DateGroup(val key: String, val label: String, val values: List<Pair<String, Int>>, val months: List<DateGroup> = emptyList()) {
+    val count get() = values.sumOf { it.second }
+}
+
+/**
+ * Excel's date tree: the values of a date column (from [distinctValues], same order) under their
+ * year and month; [iso] gives each value's YYYY-MM-DD date. Blanks stay apart, returned second.
+ */
+fun groupDates(values: List<Pair<String, Int>>, iso: Map<String, String>): Pair<List<DateGroup>, List<Pair<String, Int>>> {
+    val (dated, blanks) = values.partition { (iso[it.first]?.length ?: 0) >= 7 }
+    val years = dated.groupBy { iso.getValue(it.first).take(4) }.map { (y, ys) ->
+        val months = ys.groupBy { iso.getValue(it.first).substring(5, 7) }.map { (m, ms) ->
+            val name = java.time.Month.of(m.toInt()).getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.ENGLISH)
+            DateGroup("$y-$m", name, ms)
+        }
+        DateGroup(y, y, ys, months)
+    }
+    return years to blanks
 }
 
 /**
@@ -335,6 +358,7 @@ fun LogbookScreen() {
         val others = filters.filterNot { it.field == c.field && it.op == "in" }
         ExcelFilterDialog(
             c, values = remember(c, found, others, cols) { distinctValues(c, applyFilters(found, cols, others)) },
+            iso = remember(c, found) { if (c.kind == Kind.DATE) found.associate { cellText(c, it) to it.str("date") } else emptyMap() },
             current = filters.firstOrNull { it.field == c.field && it.op == "in" }?.values,
             sort = sortBy?.takeIf { it.first == c.field }?.second,
             onSort = { asc -> sortBy = asc?.let { c.field to it } },
@@ -389,7 +413,7 @@ private fun IssuesDialog(issues: List<Pair<JsonObject, List<FlightIssue>>>, onOp
  */
 @Composable
 private fun ExcelFilterDialog(
-    c: Col, values: List<Pair<String, Int>>, current: List<String>?, sort: Boolean?,
+    c: Col, values: List<Pair<String, Int>>, iso: Map<String, String>, current: List<String>?, sort: Boolean?,
     onSort: (Boolean?) -> Unit, onApply: (List<String>?) -> Unit, onClose: () -> Unit,
 ) {
     var search by remember { mutableStateOf("") }
@@ -399,6 +423,31 @@ private fun ExcelFilterDialog(
     val someOn = visible.any { it.first in selected }
     val chosen = visible.map { it.first }.filter { it in selected }
     val label = when (c.field) { "has_track" -> "Track"; "has_attachment" -> "Attachments"; "record_number" -> "Record #"; else -> c.header }
+    val tree = if (c.kind == Kind.DATE && search.isBlank()) groupDates(values, iso) else null
+    var expanded by remember { mutableStateOf(emptySet<String>()) }
+    @Composable fun ValueRow(value: Pair<String, Int>, depth: Int) {
+        val (v, n) = value
+        Row(Modifier.fillMaxWidth().clickable { selected = if (v in selected) selected - v else selected + v }
+            .padding(start = (depth * 20 + if (depth > 0) 32 else 0).dp), verticalAlignment = Alignment.CenterVertically) {
+            Checkbox(v in selected, null)
+            Text(v, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text("$n", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
+        }
+    }
+    @Composable fun GroupRow(g: DateGroup, depth: Int) {
+        val all = g.values.map { it.first }
+        val on = all.all { it in selected }
+        Row(Modifier.fillMaxWidth().clickable { selected = if (on) selected - all.toSet() else selected + all }
+            .padding(start = (depth * 20).dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton({ expanded = if (g.key in expanded) expanded - g.key else expanded + g.key }, Modifier.size(32.dp)) {
+                Icon(if (g.key in expanded) Icons.Outlined.ExpandMore else Icons.Outlined.ChevronRight,
+                    if (g.key in expanded) "Collapse ${g.label}" else "Expand ${g.label}")
+            }
+            TriStateCheckbox(if (on) ToggleableState.On else if (all.any { it in selected }) ToggleableState.Indeterminate else ToggleableState.Off, null)
+            Text(g.label, Modifier.weight(1f))
+            Text("${g.count}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
+        }
+    }
     AlertDialog(
         onDismissRequest = onClose,
         title = { Text(label) },
@@ -420,14 +469,17 @@ private fun ExcelFilterDialog(
                             Text(if (search.isBlank()) "(Select all)" else "(Select all search results)")
                         }
                     }
-                    items(visible, key = { it.first }) { (v, n) ->
-                        Row(Modifier.fillMaxWidth().clickable { selected = if (v in selected) selected - v else selected + v },
-                            verticalAlignment = Alignment.CenterVertically) {
-                            Checkbox(v in selected, null)
-                            Text(v, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text("$n", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
+                    // Dates list as Excel's tree (year, month, day) unless a search narrows them.
+                    if (tree != null) {
+                        tree.first.forEach { y ->
+                            item(key = y.key) { GroupRow(y, 0) }
+                            if (y.key in expanded) y.months.forEach { m ->
+                                item(key = m.key) { GroupRow(m, 1) }
+                                if (m.key in expanded) items(m.values, key = { it.first }) { ValueRow(it, 2) }
+                            }
                         }
-                    }
+                        items(tree.second, key = { it.first }) { ValueRow(it, 0) }
+                    } else items(visible, key = { it.first }) { ValueRow(it, 0) }
                 }
             }
         },

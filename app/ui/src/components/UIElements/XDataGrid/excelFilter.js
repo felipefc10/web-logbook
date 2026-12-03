@@ -49,6 +49,32 @@ export const distinctValues = (column, rows) => {
   });
 };
 
+/** Sorts time cells as minutes: custom duration fields hold them as text. */
+export const compareMinutes = (a, b) => (Number(a) || 0) - (Number(b) || 0);
+
+/**
+ * Excel's date tree: the values of a date column (from distinctValues) under their year and
+ * month, in the same order. Blanks stay apart, at the end.
+ */
+export const groupDates = (values) => {
+  const years = [];
+  const blanks = [];
+  for (const v of values) {
+    if (v.value === BLANK || v.key === null) { blanks.push(v); continue; }
+    const d = new Date(v.key);
+    const year = d.getFullYear();
+    const month = d.getMonth();
+    let y = years[years.length - 1];
+    if (!y || y.year !== year) years.push(y = { year, count: 0, months: [] });
+    let m = y.months[y.months.length - 1];
+    if (!m || m.month !== month) y.months.push(m = { month, label: dayjs(d).format('MMMM'), count: 0, values: [] });
+    m.values.push(v);
+    m.count += v.count;
+    y.count += v.count;
+  }
+  return { years, blanks };
+};
+
 export const isExcelFilter = (item) => item.operator === 'in' || item.operator === 'uuids';
 
 /** Whether the row passes an 'in' item ('uuids' keeps the rows whose uuid is listed). */
