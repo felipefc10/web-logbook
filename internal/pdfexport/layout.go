@@ -373,8 +373,40 @@ func (p *PDFExporter) buildLayout() {
 		}
 	}
 
+	// fork: cross-country column after IFR (else after night), in the same group, taken from remarks
+	if p.Export.CrossCountry {
+		cols = insertCrossCountry(cols, p.widthOf("cc_time"))
+	}
+
 	p.layout = cols
 	// p.fitLayoutToPage()
+}
+
+// crossCountryDef prints the cross-country time worked out by processFlightrecord.
+var crossCountryDef = timeDef("cc", "oct", func(r *models.FlightRecord) int { return r.Time.CrossCountry })
+
+// insertCrossCountry puts an "XC" column right after IFR (or night) in their group and takes its
+// width from remarks, so the page keeps its width. Without IFR or night it goes before remarks.
+func insertCrossCountry(cols []pdfColumn, width float64) []pdfColumn {
+	at, category := -1, ""
+	for i, c := range cols {
+		if c.Field == "ifr" || (c.Field == "night" && at < 0) {
+			at, category = i+1, c.Category
+		}
+	}
+	for i := range cols {
+		if cols[i].Field == "remarks" {
+			if at < 0 {
+				at = i
+			}
+			cols[i].Width -= width
+		}
+	}
+	if at < 0 {
+		at = len(cols)
+	}
+	xc := pdfColumn{columnDef: crossCountryDef, Field: "cc_time", Label: "XC", Category: category, Width: width}
+	return append(cols[:at], append([]pdfColumn{xc}, cols[at:]...)...)
 }
 
 type headerGroup struct {

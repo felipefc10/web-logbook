@@ -109,6 +109,19 @@ export const OtherSettings = ({ settings, handleChange }) => {
           label="Show cross-country time (XC) in the logbook"
           labelPlacement="start"
         />
+        {/* Sub-option: the PDF keeps the plain EASA layout unless this is on too. */}
+        <FormControlLabel
+          sx={{ m: 0, pl: 3, width: '100%', display: 'flex', justifyContent: 'space-between' }}
+          control={
+            <Switch
+              checked={!!settings.show_cc_time && !!settings.export_cc_time}
+              disabled={!settings.show_cc_time}
+              onChange={(e) => handleChange('export_cc_time', e.target.checked)}
+            />
+          }
+          label="Also in the PDF export (adds a column after IFR)"
+          labelPlacement="start"
+        />
       </Grid>
     </Grid>
   );

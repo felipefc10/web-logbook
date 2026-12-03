@@ -211,6 +211,7 @@ type ExportPDF struct {
 	Columns              ColumnsWidth  `json:"columns"`
 	Headers              ColumnsHeader `json:"headers"`
 	ReplaceSPTime        bool          `json:"replace_sp_time"`
+	CrossCountry         bool          `json:"-"` // fork: set per export from Settings, adds an XC column after IFR
 	IncludeSignature     bool          `json:"include_signature"`
 	IsExtended           bool          `json:"is_extended"`
 	TimeFieldsAutoFormat byte          `json:"time_fields_auto_format"`
@@ -260,7 +261,8 @@ type Settings struct {
 	LogbookPagination     string        `json:"logbook_pagination"`
 	SelfPICLabel          string        `json:"self_pic_label"`
 	LogbookTotalsView     byte          `json:"logbook_totals_view"`
-	ShowCrossCountry      bool          `json:"show_cc_time"` // fork: cross-country time column in the logbook
+	ShowCrossCountry      bool          `json:"show_cc_time"`   // fork: cross-country time column in the logbook
+	ExportCrossCountry    bool          `json:"export_cc_time"` // fork: and in the PDF export (only with show_cc_time)
 	TimeFieldsAutoFormat  byte          `json:"time_fields_auto_format"`
 	DateFieldsFormat      string        `json:"date_fields_format"`
 	EnableCustomNames     bool          `json:"enable_custom_names"`
