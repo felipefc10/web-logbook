@@ -20,13 +20,27 @@ static inline char* engineString(JNIEnv* env, jstring s) {
 import "C"
 
 import (
+	"log"
 	"os"
+	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"unsafe"
 )
 
-var engineStart sync.Once
+var (
+	engineStart   sync.Once
+	engineStopped atomic.Bool
+)
+
+// An error must not close the app the engine runs in: fatal logs it and ends only the engine.
+func init() {
+	fatal = func(l *log.Logger, v ...any) {
+		l.Println(v...)
+		runtime.Goexit()
+	}
+}
 
 func engineString(env *C.JNIEnv, s C.jstring) string {
 	c := C.engineString(env, s)
@@ -43,9 +57,24 @@ func Java_pt_felipe_logbook_engine_Engine_nativeStart(env *C.JNIEnv, _ C.jobject
 	d, a := engineString(env, dir), engineString(env, args)
 	engineStart.Do(func() {
 		if err := os.Chdir(d); err != nil {
+			engineStopped.Store(true)
 			return
 		}
 		os.Args = append([]string{"webengine"}, strings.Split(a, "\x1f")...)
-		go main()
+		go func() {
+			defer engineStopped.Store(true)
+			main()
+		}()
 	})
+}
+
+// Java_pt_felipe_logbook_engine_Engine_nativeStopped is Engine.nativeStopped() in the app: whether
+// the engine has ended. It starts once per process, so after that only a new app process retries.
+//
+//export Java_pt_felipe_logbook_engine_Engine_nativeStopped
+func Java_pt_felipe_logbook_engine_Engine_nativeStopped(env *C.JNIEnv, obj C.jobject) C.jboolean { // named: cgo rejects two "_" parameters
+	if engineStopped.Load() {
+		return C.JNI_TRUE
+	}
+	return C.JNI_FALSE
 }

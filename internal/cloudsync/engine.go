@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -58,6 +59,9 @@ type Engine struct {
 
 	run  sync.Mutex // one sync cycle at a time
 	kick chan struct{}
+	// background skips the minute rounds while the phone app is not on screen: Android blocks its
+	// network then, so they would only fail and show "Offline" when it comes back.
+	background atomic.Bool
 
 	stMu      sync.Mutex
 	syncing   bool
@@ -108,7 +112,10 @@ func or(a, b string) string {
 	return b
 }
 
-// Run syncs every minute and shortly after each Kick until ctx ends.
+// SetBackground tells the engine whether its app is off screen (the phone app); see background.
+func (e *Engine) SetBackground(b bool) { e.background.Store(b) }
+
+// Run syncs every minute (unless in the background) and shortly after each Kick until ctx ends.
 func (e *Engine) Run(ctx context.Context) {
 	select {
 	case <-ctx.Done():
@@ -123,6 +130,9 @@ func (e *Engine) Run(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-t.C:
+			if e.background.Load() {
+				continue
+			}
 		case <-e.kick:
 			select {
 			case <-ctx.Done():

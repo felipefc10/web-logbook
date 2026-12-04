@@ -63,6 +63,7 @@ const ShowHideFieldsModal = ({ open, onClose }) => {
       { id: "time.total_time", label: fieldNameF("total") },
       { id: "time.se_time", label: fieldNameF("se") },
       { id: "time.me_time", label: fieldNameF("me") },
+      ...(settings.show_cc_time ? [{ id: "time.cc_time", label: "XC" }] : []), // fork
       { id: "time.mcc_time", label: fieldNameF("mcc") },
       { id: "time.night_time", label: fieldNameF("night") },
       { id: "time.ifr_time", label: fieldNameF("ifr") },
@@ -85,7 +86,7 @@ const ShowHideFieldsModal = ({ open, onClose }) => {
     }
 
     return standardFields;
-  }, [fieldNameF, customFields]);
+  }, [fieldNameF, customFields, settings.show_cc_time]);
 
   return (
     <Dialog fullWidth open={open} onClose={() => onClose()}>
