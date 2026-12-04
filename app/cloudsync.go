@@ -92,6 +92,10 @@ func (app *application) cloudSyncMiddleware(next http.Handler) http.Handler {
 			return
 		}
 		next.ServeHTTP(w, r)
+		// Sync now and the phone's foreground signal decide themselves whether to sync.
+		if r.URL.Path == "/api/sync/now" || r.URL.Path == "/api/sync/foreground" {
+			return
+		}
 		if e := syncEngine(); e != nil && r.Method != http.MethodGet && r.Method != http.MethodOptions {
 			e.Kick()
 		}
@@ -105,6 +109,7 @@ func (app *application) cloudSyncRoutes(r chi.Router) {
 		r.Post("/device-signin", app.HandlerApiSyncDeviceSignIn)
 		r.Post("/signout", app.HandlerApiSyncSignOut)
 		r.Post("/now", app.HandlerApiSyncNow)
+		r.Post("/foreground", app.HandlerApiSyncForeground)
 		r.Get("/conflicts", app.HandlerApiSyncConflicts)
 		r.Post("/conflicts/{uuid}", app.HandlerApiSyncResolve)
 	})
@@ -192,6 +197,25 @@ func (app *application) HandlerApiSyncNow(w http.ResponseWriter, r *http.Request
 		return
 	}
 	app.writeOkResponse(w, "Synced")
+}
+
+// HandlerApiSyncForeground takes true when the phone app comes on screen and false when it leaves:
+// it syncs at once on return, and skips the minute rounds while away (fork).
+func (app *application) HandlerApiSyncForeground(w http.ResponseWriter, r *http.Request) {
+	cloudSync := syncOn(w)
+	if cloudSync == nil {
+		return
+	}
+	var on bool
+	if err := json.NewDecoder(r.Body).Decode(&on); err != nil {
+		app.writeErrorResponse(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	cloudSync.SetBackground(!on)
+	if on {
+		cloudSync.Kick()
+	}
+	app.writeOkResponse(w, "OK")
 }
 
 func (app *application) HandlerApiSyncConflicts(w http.ResponseWriter, r *http.Request) {

@@ -52,7 +52,7 @@ func (app *application) HandlerApiUploadDB(w http.ResponseWriter, r *http.Reques
 
 	conn, err := createDBConnection(app.config.db.engine, app.config.db.dsn)
 	if err != nil {
-		app.errorLog.Fatalln(err)
+		fatal(app.errorLog, err)
 	}
 
 	app.db = models.DBModel{DB: conn}

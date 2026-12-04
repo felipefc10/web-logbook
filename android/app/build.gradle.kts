@@ -39,7 +39,7 @@ android {
         buildConfigField("String", "FIREBASE_PROJECT_ID", "\"${firebase["projectId"] ?: ""}\"")
         buildConfigField("String", "GOOGLE_WEB_CLIENT_ID", "\"${firebase["webClientId"] ?: ""}\"")
         // ABIS as in build-engine.sh: the release names only the phone, so no emulator libraries ship.
-        ndk { abiFilters += (System.getenv("ABIS") ?: "arm64-v8a x86_64").split(" ") }
+        ndk { abiFilters += (System.getenv("ABIS") ?: "arm64-v8a x86_64").split(Regex("\\s+")).filter { it.isNotBlank() } }
     }
 
     signingConfigs {

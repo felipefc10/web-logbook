@@ -49,7 +49,7 @@ type FlightRecord struct {
 		Dual       int `json:"dual_time"`
 		Instructor int `json:"instructor_time"`
 
-		// calculated
+		// fork: stored, filled in by the forms and the import (models.CrossCountryOf)
 		CrossCountry int `json:"cc_time"`
 	} `json:"time"`
 	Landings struct {

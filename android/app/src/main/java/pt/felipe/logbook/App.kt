@@ -5,6 +5,7 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
 import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
 import androidx.work.Constraints
@@ -18,6 +19,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonPrimitive
 import pt.felipe.logbook.engine.Engine
 import pt.felipe.logbook.engine.int
 import java.util.concurrent.TimeUnit
@@ -29,19 +31,30 @@ class App : Application() {
         super.onCreate()
         scope.launch { runCatching { Engine.ensure(this@App) } }
 
-        // Back online while the app is open: sync at once.
+        val lifecycle = ProcessLifecycleOwner.get().lifecycle
+
+        // Back online while the app is open: sync at once. In the background Android blocks the
+        // network, so a sync then would only fail.
         getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) {
-                scope.launch { runCatching { Engine.api?.post("/api/sync/now") } }
+                if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+                    scope.launch { runCatching { Engine.api?.post("/api/sync/now") } }
+                }
             }
         })
 
-        // Leaving the app with changes not yet in the cloud: a background job
-        // sends them as soon as there is a connection, even if the app is
-        // never opened again.
-        ProcessLifecycleOwner.get().lifecycle.addObserver(object : DefaultLifecycleObserver {
+        // Back on screen: sync at once, so the logbook and the sync status are current. Off screen:
+        // the engine skips its minute rounds (fewer Firestore reads, no failures to show later).
+        lifecycle.addObserver(object : DefaultLifecycleObserver {
+            override fun onStart(owner: LifecycleOwner) {
+                scope.launch { runCatching { Engine.ensure(this@App).post("/api/sync/foreground", JsonPrimitive(true)) } }
+            }
+
+            // Leaving the app with changes not yet in the cloud: a background job sends them as soon
+            // as there is a connection, even if the app is never opened again.
             override fun onStop(owner: LifecycleOwner) {
                 scope.launch {
+                    runCatching { Engine.api?.post("/api/sync/foreground", JsonPrimitive(false)) }
                     val pending = runCatching { Engine.api?.get("/api/sync/status").int("pending") }.getOrNull() ?: 1
                     if (pending > 0) SyncWorker.schedule(this@App)
                 }

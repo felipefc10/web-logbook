@@ -1,5 +1,5 @@
 import dayjs from 'dayjs';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 // MUI UI elements
 import Card from '@mui/material/Card';
 import CardContent from '@mui/material/CardContent';
@@ -15,6 +15,7 @@ import useSettings from '../../hooks/useSettings';
 import FlightRecordMenuButtons from './FlightRecordMenuButtons';
 import { PLACE_SLOT_PROPS, TIME_SLOT_PROPS } from '../../constants/constants';
 import { getValue } from '../../util/helpers';
+import { crossCountryOf } from '../../util/crossCountry';
 import FlightTags from '../UIElements/FlightTags';
 import { PICNameField } from './PICNameField';
 import Select from '../UIElements/Select';
@@ -148,15 +149,18 @@ export const FlightRecordDetails = ({ flight, handleChange, setFlight }) => {
     }
   }, [flight.uuid, flight.pic_name, flight.time.pic_time, flight.time.total_time, setFlight, settings.self_pic_label])
 
-  // Fork: cross-country time, filled from the total when the flight lands away from its departure
-  // (also while the field is hidden, so stats and currency keep counting it)
-  const dep = flight.departure?.place;
-  const arr = flight.arrival?.place;
+  // Fork: on a new flight, cross-country time follows the total when it lands away from its departure
+  // or is tagged XC, until the pilot edits it (also while the field is hidden, so stats and currency
+  // keep counting it)
+  const ccEdited = useRef(false);
+  const handleCcChange = useCallback((id, value) => { ccEdited.current = true; handleChange(id, value); }, [handleChange]);
+  const xc = crossCountryOf(flight.departure?.place, flight.arrival?.place, flight.tags, flight.time.total_time);
+  useEffect(() => { ccEdited.current = false; }, [flight.uuid]);
   useEffect(() => {
-    if (flight.uuid === "new" && dep && arr && dep !== arr && flight.time.total_time && !flight.time.cc_time) {
-      setFlight((prev) => ({ ...prev, time: { ...prev.time, cc_time: prev.time.total_time } }));
+    if (flight.uuid === "new" && !ccEdited.current && xc !== (flight.time.cc_time || 0)) {
+      setFlight((prev) => ({ ...prev, time: { ...prev.time, cc_time: xc } }));
     }
-  }, [flight.uuid, dep, arr, flight.time.total_time, flight.time.cc_time, setFlight]);
+  }, [flight.uuid, xc, flight.time.cc_time, setFlight]);
 
   // Auto fill time fields
   useEffect(() => {
@@ -225,7 +229,7 @@ export const FlightRecordDetails = ({ flight, handleChange, setFlight }) => {
               <div key={field}>
                 <TimeField
                   id={field} label={labels[field]}
-                  handleChange={handleChange}
+                  handleChange={field === "time.cc_time" ? handleCcChange : handleChange}
                   total_time={flight.time.total_time}
                   fieldFormat={timeFieldsFormat}
                   value={getValue(flight, field)} />

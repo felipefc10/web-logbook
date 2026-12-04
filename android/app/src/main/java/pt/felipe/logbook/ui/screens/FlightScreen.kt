@@ -46,6 +46,7 @@ fun FlightScreen(id: String) {
     var signature by remember { mutableStateOf("") }
     var confirmDelete by remember { mutableStateOf(false) }
     var confirmSave by remember { mutableStateOf(false) }
+    var ccEdited by remember(id) { mutableStateOf(false) }
     val tf = Store.timeFormat
     val visibility = settings.obj("logbook_profile.fields_visibility")
     fun visible(key: String) = visibility[key]?.let { (it as? JsonPrimitive)?.content != "false" } ?: true
@@ -60,9 +61,10 @@ fun FlightScreen(id: String) {
     fun set(path: String, v: Any) { flight = flight!!.with(path, toJson(v)) }
 
     // Auto-fill PIC time for "Self" and model defaults on new records, as the web form does.
-    // Fork: cross-country time from the total when the flight lands away from its departure (also
-    // while the field is hidden, so stats and currency keep counting it).
-    LaunchedEffect(f.str("pic_name"), f.int("time.total_time"), f.str("aircraft.model"), f.str("departure.place"), f.str("arrival.place")) {
+    // Fork: cross-country time follows the total when the flight lands away from its departure or is
+    // tagged XC, until the pilot edits it (also while the field is hidden, so stats and currency keep
+    // counting it).
+    LaunchedEffect(f.str("pic_name"), f.int("time.total_time"), f.str("aircraft.model"), f.str("departure.place"), f.str("arrival.place"), f.str("tags")) {
         if (f.str("uuid") != "new") return@LaunchedEffect
         val total = f.int("time.total_time")
         var next = f
@@ -70,10 +72,7 @@ fun FlightScreen(id: String) {
         models.firstOrNull { it.str("model") == f.str("aircraft.model") }?.obj("time_fields_auto_fill")?.forEach { (k, v) ->
             if ((v as? JsonPrimitive)?.content == "true" && next.int("time.$k") == 0 && total > 0) next = next.with("time.$k", total)
         }
-        val (dep, arr) = f.str("departure.place") to f.str("arrival.place")
-        if (dep.isNotBlank() && arr.isNotBlank() && dep != arr && next.int("time.cc_time") == 0 && total > 0) {
-            next = next.with("time.cc_time", total)
-        }
+        if (!ccEdited) next = next.with("time.cc_time", crossCountryOf(f.str("departure.place"), f.str("arrival.place"), f.str("tags"), total))
         if (next != f) flight = next
     }
 
@@ -238,7 +237,7 @@ fun FlightScreen(id: String) {
             shown.chunked(cols).forEach { row ->
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     row.forEach { (key, name) ->
-                        TimeInput(n(name), f.int(key), { set(key, it) }, Modifier.weight(1f),
+                        TimeInput(n(name), f.int(key), { if (key == "time.cc_time") ccEdited = true; set(key, it) }, Modifier.weight(1f),
                             total = if (key == "time.total_time") null else f.int("time.total_time"), format = tf)
                     }
                     repeat(cols - row.size) { Spacer(Modifier.weight(1f)) }

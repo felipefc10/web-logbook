@@ -31,6 +31,12 @@ object Engine {
     /** Starts the server once per process: in [dir], with command line [args] separated by U+001F. */
     private external fun nativeStart(dir: String, args: String)
 
+    /** Whether the engine has ended: it does not start again in the same process. */
+    private external fun nativeStopped(): Boolean
+
+    /** The engine this process started, answering or not yet. */
+    private var started: Api? = null
+
     val dir: (Context) -> File = { File(it.filesDir, "logbook").apply { mkdirs() } }
 
     /** Starts the engine if it is not running and returns its API once it answers. */
@@ -39,6 +45,19 @@ object Engine {
     }
 
     private suspend fun start(ctx: Context): Api {
+        val a = started ?: launch(ctx).also { started = it }
+        repeat(200) {
+            if (nativeStopped()) error(stopReason(ctx))
+            if (runCatching { a.get("/api/version") }.isSuccess) {
+                api = a
+                return a
+            }
+            delay(150)
+        }
+        error("The logbook engine did not start")
+    }
+
+    private fun launch(ctx: Context): Api {
         val dir = dir(ctx)
         val db = File(dir, "web-logbook.sql")
         if (!db.exists()) seed(ctx, db)
@@ -64,16 +83,17 @@ object Engine {
         )
         if (BuildConfig.FIREBASE_PROJECT_ID.isNotEmpty()) args += listOf("-sync-config", syncConfig.absolutePath)
         nativeStart(dir.canonicalPath, args.joinToString("\u001F"))
+        return Api("http://127.0.0.1:$port", token)
+    }
 
-        val a = Api("http://127.0.0.1:$port", token)
-        repeat(200) {
-            if (runCatching { a.get("/api/version") }.isSuccess) {
-                api = a
-                return a
-            }
-            delay(150)
-        }
-        error("The logbook engine did not start")
+    /** The engine's last logged error, for the message the app shows when the engine stops. */
+    private fun stopReason(ctx: Context): String {
+        val last = runCatching {
+            File(dir(ctx), "weblogbook-output.log").readLines().lastOrNull { it.startsWith("ERROR") }
+        }.getOrNull()
+        // "ERROR\t2026/12/04 19:31:35 main.go:142: message" -> "message"
+        val msg = last?.substringAfter(": ", "")?.trim().orEmpty()
+        return "The logbook engine stopped${if (msg.isNotEmpty()) ": $msg" else ""}. Close and reopen the app to try again."
     }
 
     /** First run: a database that already holds the airport list, so the app works offline from the start. */

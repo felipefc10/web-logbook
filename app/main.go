@@ -139,7 +139,7 @@ func main() {
 	// create db connection
 	conn, err := createDBConnection(cfg.db.engine, cfg.db.dsn)
 	if err != nil {
-		errorLog.Fatalln(err)
+		fatal(errorLog, err)
 	}
 	defer conn.Close()
 
@@ -223,6 +223,6 @@ func main() {
 	if err == http.ErrServerClosed {
 		app.infoLog.Println("Bye! :)")
 	} else {
-		app.errorLog.Fatalln(err)
+		fatal(app.errorLog, err)
 	}
 }

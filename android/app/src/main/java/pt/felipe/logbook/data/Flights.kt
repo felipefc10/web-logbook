@@ -11,6 +11,17 @@ import pt.felipe.logbook.engine.with
 val TIME_KEYS = listOf("se_time", "me_time", "mcc_time", "total_time", "night_time", "ifr_time",
     "pic_time", "co_pilot_time", "dual_time", "instructor_time", "cc_time")
 
+/**
+ * Fork: the cross-country time a new flight gets, as models.CrossCountryOf in the engine: the whole
+ * flight when it lands away from its departure or is tagged "XC" (a round trip with a landing
+ * elsewhere). Nothing until both places are entered.
+ */
+fun crossCountryOf(dep: String, arr: String, tags: String, total: Int): Int = when {
+    dep.isBlank() || arr.isBlank() || total <= 0 -> 0
+    dep != arr || tags.split(",").any { it.trim().equals("XC", ignoreCase = true) } -> total
+    else -> 0
+}
+
 /** A new flight, as upstream's FLIGHT_INITIAL_STATE. */
 fun newFlight(): JsonObject = jsonOf(
     "uuid" to "new",
