@@ -3,7 +3,9 @@ package pt.felipe.logbook.ui.screens
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -278,6 +280,7 @@ fun searchText(f: JsonObject): String = listOf(
 /** The filters that apply to [cols]: the flight list ("Show only these") and those on shown columns. */
 fun activeFilters(filters: List<LogFilter>, cols: List<Col>) = filters.count { flt -> flt.op == "uuids" || cols.any { it.field == flt.field } }
 
+@OptIn(ExperimentalFoundationApi::class) // combinedClickable (long press)
 @Composable
 fun LogbookScreen() {
     val nav = LocalNav.current
@@ -295,6 +298,7 @@ fun LogbookScreen() {
     var choosingColumns by remember { mutableStateOf(false) }
     var exporting by remember { mutableStateOf(false) }
     var showIssues by remember { mutableStateOf(false) }
+    var pressed by remember { mutableStateOf<Pair<String, String>?>(null) } // uuid, field of a held cell
     fun setFilters(list: List<LogFilter>) { filters = list; prefs.edit().putString("logbook_filters", encodeFilters(list)).apply() }
     val cols = remember(settings, fields) { logbookColumns() }
     val found = remember(flights, query) { if (query.isBlank()) flights else flights.filter { searchText(it).contains(query, ignoreCase = true) } }
@@ -343,8 +347,18 @@ fun LogbookScreen() {
             HeaderRows(cols, filtered = filters.filter { it.op == "in" }.map { it.field }.toSet(), sortBy) { excelFor = it }
             LazyColumn(Modifier.weight(1f)) {
                 items(shown, key = { it.str("uuid") }) { f ->
-                    Row(Modifier.clickable { nav.go("flight/${f.str("uuid")}") }.height(36.dp), verticalAlignment = Alignment.CenterVertically) {
-                        cols.forEach { c -> Cell(c.value(f), c.width, c.align, primary = c.field == "date") }
+                    val uuid = f.str("uuid")
+                    Row(Modifier.height(36.dp), verticalAlignment = Alignment.CenterVertically) {
+                        cols.forEach { c ->
+                            // Tap opens the flight; press and hold offers to filter by this cell's value.
+                            Box(Modifier.fillMaxHeight().combinedClickable(
+                                onClick = { nav.go("flight/$uuid") },
+                                onLongClick = { pressed = uuid to c.field },
+                            ), contentAlignment = Alignment.Center) {
+                                Cell(c.value(f), c.width, c.align, primary = c.field == "date")
+                                if (pressed == uuid to c.field) CellFilterMenu(c, cellText(c, f), filters, ::setFilters) { pressed = null }
+                            }
+                        }
                     }
                     HorizontalDivider(Modifier.width(cols.sumOf { it.width.value.toDouble() }.dp), color = MaterialTheme.colorScheme.outlineVariant)
                 }
@@ -369,6 +383,24 @@ fun LogbookScreen() {
     if (choosingColumns) ColumnsDialog { choosingColumns = false }
     if (exporting) ExportDialog(shown.map { it.str("uuid") }, flights.size, prefs) { exporting = false }
     if (showIssues) IssuesDialog(issues, onOpen = { showIssues = false; nav.go("flight/$it") }) { showIssues = false }
+}
+
+/**
+ * The menu of a held cell: keep only the flights with this value in the column (as ticking just
+ * that value in the column's filter).
+ */
+@Composable
+private fun CellFilterMenu(c: Col, value: String, filters: List<LogFilter>, setFilters: (List<LogFilter>) -> Unit, onClose: () -> Unit) {
+    DropdownMenu(true, onClose) {
+        DropdownMenuItem(
+            { Column { Text("Filter by \"$value\""); Text(c.header, style = MaterialTheme.typography.bodySmall) } },
+            {
+                setFilters(filters.filterNot { it.field == c.field && it.op == "in" } + LogFilter(c.field, "in", value))
+                onClose()
+            },
+            leadingIcon = { Icon(Icons.Outlined.FilterAlt, null) },
+        )
+    }
 }
 
 /** The warning above the table when some flights' times don't add up. */

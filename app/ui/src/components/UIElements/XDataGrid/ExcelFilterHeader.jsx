@@ -1,6 +1,6 @@
 // Fork addition: Excel-style filter on every column header. The button opens a list of the
 // column's values (only those of the rows the other filters keep), with a search box and
-// "Select all"; OK keeps the rows whose value is ticked.
+// "Select all"; OK keeps the rows whose value is ticked. A right-click on a cell filters by its value.
 import { createContext, useContext, useMemo, useState } from 'react';
 import { gridSortModelSelector, useGridApiContext, useGridSelector } from '@mui/x-data-grid';
 // MUI
@@ -12,6 +12,8 @@ import List from '@mui/material/List';
 import ListItemButton from '@mui/material/ListItemButton';
 import ListItemIcon from '@mui/material/ListItemIcon';
 import ListItemText from '@mui/material/ListItemText';
+import Menu from '@mui/material/Menu';
+import MenuItem from '@mui/material/MenuItem';
 import Popover from '@mui/material/Popover';
 import Stack from '@mui/material/Stack';
 import TextField from '@mui/material/TextField';
@@ -25,7 +27,7 @@ import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import FilterAltIcon from '@mui/icons-material/FilterAlt';
 // Custom
 import { useFilter } from './FilterContext';
-import { distinctValues, groupDates } from './excelFilter';
+import { cellText, distinctValues, groupDates } from './excelFilter';
 import { rowPasses } from './rowFilter';
 
 const ExcelFilterContext = createContext({ rows: [], columnMap: new Map() });
@@ -186,6 +188,40 @@ const ExcelHeader = ({ colDef }) => {
       </Popover>
     </Box>
   );
+};
+
+/**
+ * Right-click on a cell: a menu to keep only the rows with that cell's value (the same filter as
+ * ticking just that value in the column's list).
+ */
+// eslint-disable-next-line react-refresh/only-export-components
+export const useCellFilterMenu = (apiRef, columnMap) => {
+  const { updateFilter } = useFilter();
+  const [menu, setMenu] = useState(null);
+
+  const onContextMenu = (e) => {
+    if (e.shiftKey) return; // Shift+right-click keeps the browser's menu (copy)
+    const field = e.currentTarget.getAttribute('data-field');
+    const id = e.currentTarget.closest('[data-id]')?.getAttribute('data-id');
+    const column = columnMap.get(field);
+    const row = id == null ? null : apiRef.current?.getRow(id);
+    if (!column || !row || column.filterable === false) return;
+    e.preventDefault();
+    const name = typeof column.headerName === 'string' && column.headerName ? column.headerName : field;
+    setMenu({ x: e.clientX, y: e.clientY, field, name, value: cellText(column, row) });
+  };
+
+  const close = () => setMenu(null);
+  const element = (
+    <Menu open={!!menu} onClose={close} anchorReference="anchorPosition"
+      anchorPosition={menu ? { top: menu.y, left: menu.x } : undefined}>
+      {menu && <MenuItem onClick={() => { updateFilter(menu.field, 'in', [menu.value]); close(); }}>
+        <ListItemIcon><FilterAltIcon fontSize="small" /></ListItemIcon>
+        <ListItemText primary={`Filter by "${menu.value}"`} secondary={menu.name} />
+      </MenuItem>}
+    </Menu>
+  );
+  return { onContextMenu, element };
 };
 
 /** The columns with the Excel-style filter button in their headers. */
