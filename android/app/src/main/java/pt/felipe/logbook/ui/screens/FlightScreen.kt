@@ -46,7 +46,8 @@ fun FlightScreen(id: String) {
     var signature by remember { mutableStateOf("") }
     var confirmDelete by remember { mutableStateOf(false) }
     var confirmSave by remember { mutableStateOf(false) }
-    var ccEdited by remember(id) { mutableStateOf(false) }
+    var edited by remember(id) { mutableStateOf(setOf<String>()) }     // time fields the pilot typed in
+    var autoFilled by remember(id) { mutableStateOf(setOf<String>()) } // model fields the form fills
     val tf = Store.timeFormat
     val visibility = settings.obj("logbook_profile.fields_visibility")
     fun visible(key: String) = visibility[key]?.let { (it as? JsonPrimitive)?.content != "false" } ?: true
@@ -61,17 +62,20 @@ fun FlightScreen(id: String) {
     fun set(path: String, v: Any) { flight = flight!!.with(path, toJson(v)) }
 
     // Auto-fill PIC time for "Self" and model defaults on new records, as the web form does.
-    // Fork: cross-country time follows the total when the flight lands away from its departure, until
-    // the pilot edits it (also while the field is hidden, so stats and currency keep counting it).
+    // Fork: the model's fields (SE or ME) and cross-country time (away from the departure) follow the
+    // total, as the total follows the block times, until the pilot types in that field (also while the
+    // field is hidden, so stats and currency keep counting it). A model change clears what the previous
+    // model filled.
     LaunchedEffect(f.str("pic_name"), f.int("time.total_time"), f.str("aircraft.model"), f.str("departure.place"), f.str("arrival.place")) {
         if (f.str("uuid") != "new") return@LaunchedEffect
         val total = f.int("time.total_time")
         var next = f
         if (f.str("pic_name") == Store.selfPic && f.int("time.pic_time") == 0 && total > 0) next = next.with("time.pic_time", total)
-        models.firstOrNull { it.str("model") == f.str("aircraft.model") }?.obj("time_fields_auto_fill")?.forEach { (k, v) ->
-            if ((v as? JsonPrimitive)?.content == "true" && next.int("time.$k") == 0 && total > 0) next = next.with("time.$k", total)
-        }
-        if (!ccEdited) next = next.with("time.cc_time", crossCountryOf(f.str("departure.place"), f.str("arrival.place"), total))
+        val autoKeys = models.firstOrNull { it.str("model") == f.str("aircraft.model") }?.obj("time_fields_auto_fill")
+            ?.filterValues { (it as? JsonPrimitive)?.content == "true" }?.keys.orEmpty()
+        for (k in autoKeys + autoFilled) if ("time.$k" !in edited) next = next.with("time.$k", if (k in autoKeys) total else 0)
+        autoFilled = autoKeys.filterTo(mutableSetOf()) { "time.$it" !in edited }
+        if ("time.cc_time" !in edited) next = next.with("time.cc_time", crossCountryOf(f.str("departure.place"), f.str("arrival.place"), total))
         if (next != f) flight = next
     }
 
@@ -236,7 +240,7 @@ fun FlightScreen(id: String) {
             shown.chunked(cols).forEach { row ->
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     row.forEach { (key, name) ->
-                        TimeInput(n(name), f.int(key), { if (key == "time.cc_time") ccEdited = true; set(key, it) }, Modifier.weight(1f),
+                        TimeInput(n(name), f.int(key), { edited = edited + key; set(key, it) }, Modifier.weight(1f),
                             total = if (key == "time.total_time") null else f.int("time.total_time"), format = tf)
                     }
                     repeat(cols - row.size) { Spacer(Modifier.weight(1f)) }

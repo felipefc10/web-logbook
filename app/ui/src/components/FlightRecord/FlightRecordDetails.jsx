@@ -149,35 +149,35 @@ export const FlightRecordDetails = ({ flight, handleChange, setFlight }) => {
     }
   }, [flight.uuid, flight.pic_name, flight.time.pic_time, flight.time.total_time, setFlight, settings.self_pic_label])
 
-  // Fork: on a new flight, cross-country time follows the total when it lands away from its departure,
-  // until the pilot edits it (also while the field is hidden, so stats and currency keep counting it)
-  const ccEdited = useRef(false);
-  const handleCcChange = useCallback((id, value) => { ccEdited.current = true; handleChange(id, value); }, [handleChange]);
+  // Fork: on a new flight, the times the form fills in follow the total, as the total follows the block
+  // times, until the pilot types in that field (also while the field is hidden, so stats and currency
+  // keep counting it): cross-country time when the flight lands away from its departure, and the
+  // model's auto-fill fields (SE or ME). A model change clears what the previous model filled.
+  const edited = useRef(new Set());
+  const autoFilled = useRef(new Set());
+  const handleTimeChange = useCallback((id, value) => { edited.current.add(id); handleChange(id, value); }, [handleChange]);
+  useEffect(() => { edited.current = new Set(); autoFilled.current = new Set(); }, [flight.uuid]);
   const xc = crossCountryOf(flight.departure?.place, flight.arrival?.place, flight.time.total_time);
-  useEffect(() => { ccEdited.current = false; }, [flight.uuid]);
   useEffect(() => {
-    if (flight.uuid === "new" && !ccEdited.current && xc !== (flight.time.cc_time || 0)) {
+    if (flight.uuid === "new" && !edited.current.has("time.cc_time") && xc !== (flight.time.cc_time || 0)) {
       setFlight((prev) => ({ ...prev, time: { ...prev.time, cc_time: xc } }));
     }
   }, [flight.uuid, xc, flight.time.cc_time, setFlight]);
 
   // Auto fill time fields
   useEffect(() => {
+    if (flight.uuid !== "new" || !models?.length) return;
+    const autoFill = models.find(m => m.model === flight.aircraft.model)?.time_fields_auto_fill ?? {};
+    const autoKeys = Object.keys(autoFill).filter((key) => autoFill[key]);
     const timeUpdates = {};
-
-    if (flight.uuid === "new" && flight.aircraft.model && models.length > 0) {
-      const modelData = models.find(m => m.model === flight.aircraft.model);
-      if (modelData && modelData.time_fields_auto_fill) {
-        Object.entries(modelData.time_fields_auto_fill).forEach(([key, autoFill]) => {
-          if (autoFill && !flight.time[key]) {
-            timeUpdates[key] = flight.time.total_time;
-          }
-        });
-      }
-
-      if (Object.keys(timeUpdates).length > 0) {
-        setFlight(prev => ({ ...prev, time: { ...prev.time, ...timeUpdates } }));
-      }
+    new Set([...autoKeys, ...autoFilled.current]).forEach((key) => {
+      if (edited.current.has(`time.${key}`)) return;
+      const value = autoKeys.includes(key) ? flight.time.total_time : 0;
+      if ((flight.time[key] || 0) !== (value || 0)) timeUpdates[key] = value;
+    });
+    autoFilled.current = new Set(autoKeys.filter((key) => !edited.current.has(`time.${key}`)));
+    if (Object.keys(timeUpdates).length > 0) {
+      setFlight(prev => ({ ...prev, time: { ...prev.time, ...timeUpdates } }));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [flight.aircraft.model, flight.uuid, flight.time.total_time, models, setFlight])
@@ -228,7 +228,7 @@ export const FlightRecordDetails = ({ flight, handleChange, setFlight }) => {
               <div key={field}>
                 <TimeField
                   id={field} label={labels[field]}
-                  handleChange={field === "time.cc_time" ? handleCcChange : handleChange}
+                  handleChange={handleTimeChange}
                   total_time={flight.time.total_time}
                   fieldFormat={timeFieldsFormat}
                   value={getValue(flight, field)} />
