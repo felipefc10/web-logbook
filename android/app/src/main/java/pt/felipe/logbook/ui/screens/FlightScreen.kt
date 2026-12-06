@@ -61,10 +61,9 @@ fun FlightScreen(id: String) {
     fun set(path: String, v: Any) { flight = flight!!.with(path, toJson(v)) }
 
     // Auto-fill PIC time for "Self" and model defaults on new records, as the web form does.
-    // Fork: cross-country time follows the total when the flight lands away from its departure or is
-    // tagged XC, until the pilot edits it (also while the field is hidden, so stats and currency keep
-    // counting it).
-    LaunchedEffect(f.str("pic_name"), f.int("time.total_time"), f.str("aircraft.model"), f.str("departure.place"), f.str("arrival.place"), f.str("tags")) {
+    // Fork: cross-country time follows the total when the flight lands away from its departure, until
+    // the pilot edits it (also while the field is hidden, so stats and currency keep counting it).
+    LaunchedEffect(f.str("pic_name"), f.int("time.total_time"), f.str("aircraft.model"), f.str("departure.place"), f.str("arrival.place")) {
         if (f.str("uuid") != "new") return@LaunchedEffect
         val total = f.int("time.total_time")
         var next = f
@@ -72,7 +71,7 @@ fun FlightScreen(id: String) {
         models.firstOrNull { it.str("model") == f.str("aircraft.model") }?.obj("time_fields_auto_fill")?.forEach { (k, v) ->
             if ((v as? JsonPrimitive)?.content == "true" && next.int("time.$k") == 0 && total > 0) next = next.with("time.$k", total)
         }
-        if (!ccEdited) next = next.with("time.cc_time", crossCountryOf(f.str("departure.place"), f.str("arrival.place"), f.str("tags"), total))
+        if (!ccEdited) next = next.with("time.cc_time", crossCountryOf(f.str("departure.place"), f.str("arrival.place"), total))
         if (next != f) flight = next
     }
 

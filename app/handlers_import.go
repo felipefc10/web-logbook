@@ -213,9 +213,9 @@ func (app *application) HandlerApiImportRun(w http.ResponseWriter, r *http.Reque
 				}
 			}
 
-			// fork: the import files have no cross-country time; use the rule the engine used before
+			// fork: the import files have no cross-country time; use the rule of a new flight
 			if fr.Time.CrossCountry == 0 {
-				fr.Time.CrossCountry = models.CrossCountryOf(fr.Departure.Place, fr.Arrival.Place, fr.Tags, fr.Time.Total)
+				fr.Time.CrossCountry = models.CrossCountryOf(fr.Departure.Place, fr.Arrival.Place, fr.Time.Total)
 			}
 
 			err = app.db.InsertFlightRecord(fr)
