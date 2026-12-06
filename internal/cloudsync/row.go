@@ -130,8 +130,12 @@ func keepLocalSettings(ctx context.Context, tx *sql.Tx, r Row) error {
 // writeRow inserts or updates a row with the columns this instance knows.
 // Columns the sender lacks keep their local value, so instances on slightly
 // different upstream versions can still sync.
+//
+// A database made by an older upstream version can have NOT NULL where a newer
+// one allows NULL (logbook.signature from v4). A NULL sent to such a column
+// takes the column's default instead.
 func writeRow(ctx context.Context, tx *sql.Tx, t table, r Row) error {
-	cols, err := columns(ctx, tx, t.name)
+	cols, err := columnInfo(ctx, tx, t.name)
 	if err != nil {
 		return err
 	}
@@ -143,15 +147,19 @@ func writeRow(ctx context.Context, tx *sql.Tx, t table, r Row) error {
 	var names, marks, sets []string
 	var args []any
 	for _, c := range cols {
-		v, ok := r[c]
+		v, ok := r[c.name]
 		if !ok {
 			continue
 		}
-		names = append(names, fmt.Sprintf("%q", c))
-		marks = append(marks, "?")
+		mark := "?"
+		if v == nil && c.notNull && c.dflt.Valid {
+			mark = "COALESCE(?, " + c.dflt.String + ")" // the default is SQL from our own schema
+		}
+		names = append(names, fmt.Sprintf("%q", c.name))
+		marks = append(marks, mark)
 		args = append(args, v)
-		if c != t.pk {
-			sets = append(sets, fmt.Sprintf("%q = excluded.%q", c, c))
+		if c.name != t.pk {
+			sets = append(sets, fmt.Sprintf("%q = excluded.%q", c.name, c.name))
 		}
 	}
 	if _, ok := r[t.pk]; !ok {
@@ -168,6 +176,33 @@ func writeRow(ctx context.Context, tx *sql.Tx, t table, r Row) error {
 		return fmt.Errorf("cloudsync: write %s: %w", t.name, err)
 	}
 	return nil
+}
+
+type colInfo struct {
+	name    string
+	notNull bool
+	dflt    sql.NullString // the default as SQL text; not valid when the column has none
+}
+
+// columnInfo is columns with each column's NOT NULL and default.
+func columnInfo(ctx context.Context, q queryer, name string) ([]colInfo, error) {
+	rows, err := q.QueryContext(ctx, fmt.Sprintf(`SELECT name, "notnull", dflt_value FROM pragma_table_info('%s')`, name))
+	if err != nil {
+		return nil, fmt.Errorf("cloudsync: columns of %s: %w", name, err)
+	}
+	defer rows.Close()
+	var cols []colInfo
+	for rows.Next() {
+		var c colInfo
+		if err := rows.Scan(&c.name, &c.notNull, &c.dflt); err != nil {
+			return nil, err
+		}
+		cols = append(cols, c)
+	}
+	if len(cols) == 0 {
+		return nil, fmt.Errorf("cloudsync: table %s not found", name)
+	}
+	return cols, rows.Err()
 }
 
 func deleteRow(ctx context.Context, tx *sql.Tx, t table, pk string) error {
@@ -201,6 +236,11 @@ func sameRow(t table, a, b Row) bool {
 
 func sameValue(a, b any) bool {
 	a, b = normalize(a), normalize(b)
+	// NULL and an empty text are the same to the app, and writeRow stores NULL
+	// as the default ('') of a NOT NULL text column.
+	if (a == nil && b == "") || (a == "" && b == nil) {
+		return true
+	}
 	if ab, ok := a.([]byte); ok {
 		bb, ok := b.([]byte)
 		return ok && bytes.Equal(ab, bb)

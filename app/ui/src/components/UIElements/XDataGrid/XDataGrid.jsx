@@ -8,7 +8,7 @@ import XToolbarColumnsPanel from './XToolbarColumnsPanel';
 import XToolbarFilterPanel from './XToolbarFilterPanel';
 import { FilterProvider, useFilter } from './FilterContext';
 import { rowPasses } from './rowFilter';
-import { ExcelFilterProvider, withExcelHeaders } from './ExcelFilterHeader';
+import { ExcelFilterProvider, useCellFilterMenu, withExcelHeaders } from './ExcelFilterHeader';
 import Box from '@mui/material/Box';
 import { styled } from '@mui/material/styles';
 
@@ -187,6 +187,7 @@ const XDataGridContent = ({ apiRef, tableId, rows, columns, excelFilters, ...pro
 
   // Fork addition: a filter button on every column header, like Excel's.
   const gridColumns = useMemo(() => (excelFilters ? withExcelHeaders(columns) : columns), [columns, excelFilters]);
+  const cellMenu = useCellFilterMenu(apiRef, columnMap);
 
   const columnsOrderKey = useMemo(() => columns.map(c => c.field).join('|'), [columns]);
 
@@ -223,6 +224,7 @@ const XDataGridContent = ({ apiRef, tableId, rows, columns, excelFilters, ...pro
         pageSizeOptions={props.pageSizeOptions || [5, 10, 15, 20, 25, 50, 75, 100, { value: -1, label: 'All' }]}
         slots={slots}
         slotProps={{
+          ...(excelFilters && { cell: { onContextMenu: cellMenu.onContextMenu } }),
           basePagination: {
             material: {
               ActionsComponent: XPagination,
@@ -248,6 +250,7 @@ const XDataGridContent = ({ apiRef, tableId, rows, columns, excelFilters, ...pro
         showToolbar
         {...props}
       />
+      {excelFilters && cellMenu.element}
     </Box>
     </ExcelFilterProvider>
   );
