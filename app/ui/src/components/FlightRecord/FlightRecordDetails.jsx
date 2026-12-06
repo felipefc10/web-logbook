@@ -149,12 +149,11 @@ export const FlightRecordDetails = ({ flight, handleChange, setFlight }) => {
     }
   }, [flight.uuid, flight.pic_name, flight.time.pic_time, flight.time.total_time, setFlight, settings.self_pic_label])
 
-  // Fork: on a new flight, cross-country time follows the total when it lands away from its departure
-  // or is tagged XC, until the pilot edits it (also while the field is hidden, so stats and currency
-  // keep counting it)
+  // Fork: on a new flight, cross-country time follows the total when it lands away from its departure,
+  // until the pilot edits it (also while the field is hidden, so stats and currency keep counting it)
   const ccEdited = useRef(false);
   const handleCcChange = useCallback((id, value) => { ccEdited.current = true; handleChange(id, value); }, [handleChange]);
-  const xc = crossCountryOf(flight.departure?.place, flight.arrival?.place, flight.tags, flight.time.total_time);
+  const xc = crossCountryOf(flight.departure?.place, flight.arrival?.place, flight.time.total_time);
   useEffect(() => { ccEdited.current = false; }, [flight.uuid]);
   useEffect(() => {
     if (flight.uuid === "new" && !ccEdited.current && xc !== (flight.time.cc_time || 0)) {

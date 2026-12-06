@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/vsimakhin/web-logbook/internal/models"
@@ -11,6 +12,17 @@ import (
 
 // crossCountrySchema is the schema version that added logbook.cc_time (fork).
 const crossCountrySchema = 106
+
+// legacyCrossCountry is the rule the engine used before schema 106: away from the departure, or
+// tagged "XC" (the owner's round trips with a landing elsewhere, before cc_time could be entered).
+func legacyCrossCountry(dep, arr, tags string, total int) int {
+	for _, t := range strings.Split(tags, ",") {
+		if strings.EqualFold(strings.TrimSpace(t), "XC") {
+			return total
+		}
+	}
+	return models.CrossCountryOf(dep, arr, total)
+}
 
 // fillCrossCountry runs once, when cc_time is added: it stores the cross-country time the engine
 // used to work out on every read, so totals do not change. On a synced instance the filled flights
@@ -37,7 +49,7 @@ func fillCrossCountry(db *sql.DB) error {
 			rows.Close()
 			return err
 		}
-		if xc := models.CrossCountryOf(dep, arr, tags, total); xc > 0 {
+		if xc := legacyCrossCountry(dep, arr, tags, total); xc > 0 {
 			fills = append(fills, fill{uuid, xc})
 		}
 	}
