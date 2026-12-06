@@ -66,14 +66,8 @@ func (m *DBModel) GenerateAircraftTable() (err error) {
 		return err
 	}
 
-	// update aircraft categories table
-	query = `INSERT INTO aircraft_categories (model, categories)
-		SELECT DISTINCT lv.aircraft_model, ''
-		FROM logbook_view lv
-			LEFT JOIN aircraft_categories ac ON lv.aircraft_model = ac.model
-		WHERE lv.aircraft_model <> ''
-			AND ac.model IS NULL`
-	_, err = tx.ExecContext(ctx, query)
+	// update aircraft categories table (fork: new types get their SE/ME auto-fill prefilled)
+	err = insertNewModelCategories(ctx, tx)
 	if err != nil {
 		tx.Rollback()
 		return err
