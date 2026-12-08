@@ -17,11 +17,13 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import kotlin.math.ln
 import kotlinx.serialization.json.JsonObject
 import org.osmdroid.config.Configuration
 import org.osmdroid.tileprovider.tilesource.TileSourceFactory
 import org.osmdroid.util.BoundingBox
 import org.osmdroid.util.GeoPoint
+import org.osmdroid.util.TileSystem
 import org.osmdroid.views.MapView
 import org.osmdroid.views.overlay.Marker
 import org.osmdroid.views.overlay.Polyline
@@ -95,6 +97,7 @@ fun FlightMap(flights: List<JsonObject>, height: Dp? = 320.dp, modifier: Modifie
     val map = remember {
         MapView(ctx).apply {
             setTileSource(TileSourceFactory.MAPNIK); setMultiTouchControls(true); minZoomLevel = 2.0
+            isVerticalMapRepetitionEnabled = false // one world from pole to pole, not a column of them
             // Inside a scrolling page, a drag on the map pans the map instead of scrolling the page.
             setOnTouchListener { v, _ -> v.parent?.requestDisallowInterceptTouchEvent(true); false }
         }
@@ -135,7 +138,15 @@ fun FlightMap(flights: List<JsonObject>, height: Dp? = 320.dp, modifier: Modifie
             }
         }
         map.invalidate()
-        if (all.size == 1) {
+        if (all.isEmpty()) {
+            // No flights: the world zoomed so it fills the map's height (about 70N to 40S on the Fold,
+            // centred on 17N) instead of a small band with blank space; it repeats sideways.
+            map.post {
+                val world = map.height / 0.476
+                map.controller.setZoom(maxOf(map.minZoomLevel, ln(world / TileSystem.getTileSize()) / ln(2.0)))
+                map.controller.setCenter(GeoPoint(17.0, 0.0))
+            }
+        } else if (all.size == 1) {
             map.controller.setZoom(9.0); map.controller.setCenter(all[0])
         } else if (all.size > 1) {
             // Labels stand to the right of the dots: give the box room on the east side for them.

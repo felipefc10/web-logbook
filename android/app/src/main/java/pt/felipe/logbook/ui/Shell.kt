@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
@@ -283,6 +284,9 @@ internal fun ResizeHandle(onDrag: (Float) -> Unit, onEnd: () -> Unit, descriptio
             .semantics { contentDescription = description },
     ) {
         VerticalDivider(Modifier.align(Alignment.Center))
+        // At the screen's left edge (sidebar and Map filters both closed) the system back gesture would
+        // take the drag: keep the stretch around the grip for the handle. Android allows 200 dp per edge.
+        androidx.compose.foundation.layout.Box(Modifier.align(Alignment.Center).size(HANDLE.dp, 160.dp).systemGestureExclusion())
         androidx.compose.foundation.layout.Box(
             Modifier.align(Alignment.Center).size(6.dp, 48.dp)
                 .background(MaterialTheme.colorScheme.outline, RoundedCornerShape(3.dp)),
