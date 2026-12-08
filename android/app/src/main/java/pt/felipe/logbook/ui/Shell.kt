@@ -122,7 +122,7 @@ private val NAV = listOf(
 private const val RAIL = 72f
 private const val FULL_MIN = 180f
 private const val HIDE_BELOW = 36f
-private const val HANDLE = 16f
+internal const val HANDLE = 16f
 
 /** The width the sidebar shows for a dragged width: the icon rail, or a full sidebar between the
  *  narrowest one and [max], the width that shows every title in full. */
@@ -264,10 +264,10 @@ private fun UpdateAlert() {
     )
 }
 
-/** The sidebar's edge: a line with a grip in the middle, dragged sideways to resize the sidebar.
- *  [onDrag] gets the finger's x in window pixels. */
+/** A side panel's edge: a line with a grip in the middle, dragged sideways to resize the panel
+ *  (the sidebar, the Map page's filters). [onDrag] gets the finger's x in window pixels. */
 @Composable
-private fun ResizeHandle(onDrag: (Float) -> Unit, onEnd: () -> Unit) {
+internal fun ResizeHandle(onDrag: (Float) -> Unit, onEnd: () -> Unit, description: String = "Resize menu") {
     var left by remember { mutableFloatStateOf(0f) }
     val drag by rememberUpdatedState(onDrag)
     val end by rememberUpdatedState(onEnd)
@@ -280,7 +280,7 @@ private fun ResizeHandle(onDrag: (Float) -> Unit, onEnd: () -> Unit) {
                     drag(left + change.position.x)
                 }
             }
-            .semantics { contentDescription = "Resize menu" },
+            .semantics { contentDescription = description },
     ) {
         VerticalDivider(Modifier.align(Alignment.Center))
         androidx.compose.foundation.layout.Box(

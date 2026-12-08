@@ -80,6 +80,8 @@ object Store {
         scope.launch { matchAirportSource() } // a download: never hold the screens up for it
     }
 
+    private val rebuilding = AtomicBoolean(false)
+
     /**
      * The airport database stays local to each instance, but its source setting syncs. The seed
      * database is built from upstream's default list, which still carries old Brazilian codes
@@ -87,27 +89,27 @@ object Store {
      * not the one this database was built from, download it again so the phone places every
      * airport where HA and the web do. A failure (offline) is retried on the next refresh.
      */
-    private val rebuilding = AtomicBoolean(false)
     private suspend fun matchAirportSource() {
         val s = settings.value
         if (s.isEmpty()) return
         val wanted = airportSource(s)
-        val prefs = appContext.getSharedPreferences("airports", Context.MODE_PRIVATE)
-        if (prefs.getString("built_from", SEED_SOURCE) == wanted || !rebuilding.compareAndSet(false, true)) return
+        if (airportPrefs().getString("built_from", SEED_SOURCE) == wanted || !rebuilding.compareAndSet(false, true)) return
         try {
-            runCatching { api().post("/api/airport/update-db") }.onSuccess {
-                prefs.edit().putString("built_from", wanted).apply()
-                airportsVersion.value++
-            }
+            runCatching { api().post("/api/airport/update-db") }.onSuccess { builtFrom(wanted) }
         } finally { rebuilding.set(false) }
     }
 
     /** Call after the Airports page rebuilt the database itself. */
-    fun airportsRebuilt() {
-        appContext.getSharedPreferences("airports", Context.MODE_PRIVATE).edit()
-            .putString("built_from", airportSource(settings.value)).apply()
+    suspend fun airportsRebuilt() = builtFrom(airportSource(settings.value))
+
+    /** Records the source the database was just built from and has the maps and stats follow it. */
+    private suspend fun builtFrom(source: String) {
+        airportPrefs().edit().putString("built_from", source).apply()
         airportsVersion.value++
+        refresh() // the engine worked the stored distances out again
     }
+
+    private fun airportPrefs() = appContext.getSharedPreferences("airports", Context.MODE_PRIVATE)
 
     // build-engine.sh seeds from upstream's default list with the ICAO filter on; the engine reports an
     // empty source as that URL (models_defaults.go).

@@ -32,17 +32,25 @@ import pt.felipe.logbook.engine.double
 import pt.felipe.logbook.engine.list
 import pt.felipe.logbook.engine.str
 
+/** An airport's position and its map label: ICAO, or ICAO/IATA when both exist, as the web map. */
+data class AirportPoint(val point: GeoPoint, val label: String)
+
 /** Airport coordinates, fetched once per code from the engine's airport database. */
 object Airports {
-    private val cache = mutableMapOf<String, GeoPoint?>()
+    private val cache = mutableMapOf<String, AirportPoint?>()
     private var version = 0
-    suspend fun point(code: String): GeoPoint? {
+    suspend fun point(code: String): AirportPoint? {
         if (code.isBlank()) return null
         // The airport database was rebuilt: look every code up again.
-        Store.airportsVersion.value.let { if (it != version) { cache.clear(); version = it } }
+        val current = Store.airportsVersion.value
+        if (current != version) { cache.clear(); version = current }
         if (code in cache) return cache[code]
         val a = runCatching { Store.api().get("/api/airport/$code") }.getOrNull()
-        val p = a?.takeIf { it.str("icao").isNotEmpty() || it.double("lat") != 0.0 }?.let { GeoPoint(it.double("lat"), it.double("lon")) }
+        val p = a?.takeIf { it.str("icao").isNotEmpty() || it.double("lat") != 0.0 }?.let {
+            val icao = it.str("icao").ifEmpty { code }
+            val iata = it.str("iata")
+            AirportPoint(GeoPoint(it.double("lat"), it.double("lon")), if (iata.isNotEmpty() && iata != icao) "$icao/$iata" else icao)
+        }
         cache[code] = p
         return p
     }
@@ -55,14 +63,14 @@ private fun Marker.labelledDot(ctx: Context, code: String, color: Int) {
     val r = 6 * d
     val textW = paint.measureText(code)
     val h = maxOf(2 * r, paint.fontSpacing).toInt() + 2
-    val w = (2 * r + 4 * d + textW + 2 * d).toInt()
+    val x = 2 * r + 4 * d // where the text starts
+    val w = (x + textW + 2 * d).toInt()
     val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
     val c = Canvas(bmp)
     val cy = h / 2f
     val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     fill.color = AColor.WHITE; c.drawCircle(r, cy, r, fill)
     fill.color = color; c.drawCircle(r, cy, r * 0.8f, fill)
-    val x = 2 * r + 4 * d
     val y = cy - (paint.ascent() + paint.descent()) / 2
     paint.style = Paint.Style.STROKE; paint.strokeWidth = 3 * d; paint.color = AColor.WHITE
     c.drawText(code, x, y, paint)
@@ -110,19 +118,19 @@ fun FlightMap(flights: List<JsonObject>, height: Dp? = 320.dp, modifier: Modifie
                 }
             }
             val codes = listOf(f.str("departure.place")) + enrouteOf(f) + listOf(f.str("arrival.place"))
-            val points = codes.filter { it.isNotBlank() }.mapNotNull { c -> Airports.point(c)?.let { c to it } }
+            val points = codes.filter { it.isNotBlank() }.mapNotNull { c -> Airports.point(c) }
             if (track.isEmpty() && points.size > 1) {
                 map.overlays += Polyline(map).apply {
-                    setPoints(points.map { it.second }); isGeodesic = true
+                    setPoints(points.map { it.point }); isGeodesic = true
                     outlinePaint.color = primary; outlinePaint.strokeWidth = 3f
                 }
             }
-            points.forEach { (code, p) ->
+            points.forEach { (p, label) ->
                 all += p
-                if (marked.add(code)) map.overlays += Marker(map).apply {
-                    position = p; title = code
+                if (marked.add(label)) map.overlays += Marker(map).apply {
+                    position = p; title = label
                     // A small dot with the code beside it, like the web map, instead of osmdroid's large pin.
-                    labelledDot(ctx, code, primary)
+                    labelledDot(ctx, label, primary)
                 }
             }
         }
@@ -130,7 +138,10 @@ fun FlightMap(flights: List<JsonObject>, height: Dp? = 320.dp, modifier: Modifie
         if (all.size == 1) {
             map.controller.setZoom(9.0); map.controller.setCenter(all[0])
         } else if (all.size > 1) {
-            map.post { runCatching { map.zoomToBoundingBox(BoundingBox.fromGeoPoints(all).increaseByScale(1.3f), false) } }
+            // Labels stand to the right of the dots: give the box room on the east side for them.
+            val b = BoundingBox.fromGeoPoints(all).increaseByScale(1.3f)
+            val box = BoundingBox(b.latNorth, minOf(180.0, b.lonEast + b.longitudeSpan * 0.15), b.latSouth, b.lonWest)
+            map.post { runCatching { map.zoomToBoundingBox(box, false) } }
         }
     }
     // osmdroid draws tiles past its own edges while it pans; without the clip they cover the page around it.
