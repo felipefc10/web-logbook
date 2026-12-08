@@ -1,6 +1,7 @@
 package pt.felipe.logbook.data
 
 import android.content.Context
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -37,6 +38,8 @@ object Store {
     val sync: StateFlow<JsonElement?> = _sync.asStateFlow()
     val error = MutableStateFlow<String?>(null)
     val ready = MutableStateFlow(false)
+    /** Bumped when the airport database is rebuilt, so maps look their airports up again. */
+    val airportsVersion = MutableStateFlow(0)
 
     suspend fun api(): Api = Engine.ensure(appContext)
 
@@ -74,7 +77,43 @@ object Store {
             aircrafts.value = a.get("/api/aircraft/list").list.filterIsInstance<JsonObject>()
             models.value = a.get("/api/aircraft/models-categories").list.filterIsInstance<JsonObject>()
         }.onFailure { error.value = it.message }
+        scope.launch { matchAirportSource() } // a download: never hold the screens up for it
     }
+
+    /**
+     * The airport database stays local to each instance, but its source setting syncs. The seed
+     * database is built from upstream's default list, which still carries old Brazilian codes
+     * (SIFC, SNEE, ...) that ANAC has since given to other airfields. When the synced source is
+     * not the one this database was built from, download it again so the phone places every
+     * airport where HA and the web do. A failure (offline) is retried on the next refresh.
+     */
+    private val rebuilding = AtomicBoolean(false)
+    private suspend fun matchAirportSource() {
+        val s = settings.value
+        if (s.isEmpty()) return
+        val wanted = airportSource(s)
+        val prefs = appContext.getSharedPreferences("airports", Context.MODE_PRIVATE)
+        if (prefs.getString("built_from", SEED_SOURCE) == wanted || !rebuilding.compareAndSet(false, true)) return
+        try {
+            runCatching { api().post("/api/airport/update-db") }.onSuccess {
+                prefs.edit().putString("built_from", wanted).apply()
+                airportsVersion.value++
+            }
+        } finally { rebuilding.set(false) }
+    }
+
+    /** Call after the Airports page rebuilt the database itself. */
+    fun airportsRebuilt() {
+        appContext.getSharedPreferences("airports", Context.MODE_PRIVATE).edit()
+            .putString("built_from", airportSource(settings.value)).apply()
+        airportsVersion.value++
+    }
+
+    // build-engine.sh seeds from upstream's default list with the ICAO filter on; the engine reports an
+    // empty source as that URL (models_defaults.go).
+    private const val DEFAULT_SOURCE = "https://github.com/vsimakhin/Airports/raw/master/airports.json"
+    private const val SEED_SOURCE = "$DEFAULT_SOURCE|false"
+    private fun airportSource(s: JsonObject) = "${s.str("airports_db_source").ifBlank { DEFAULT_SOURCE }}|${s.bool("no_icao_filter")}"
 
     fun refreshAsync() = scope.launch { refresh() }
 
