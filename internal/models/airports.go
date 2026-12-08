@@ -93,6 +93,7 @@ func (m *DBModel) UpdateAirportDB(airports []Airport, noICAOFilter bool) (err er
 
 	// clear cache
 	airportCache.Clear()
+	m.RecalculateDistances() // fork: stored distances follow the new coordinates (distances.go)
 	go m.CreateDistanceCache()
 
 	return err
