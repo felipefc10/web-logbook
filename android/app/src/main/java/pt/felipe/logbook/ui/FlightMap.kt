@@ -1,7 +1,12 @@
 package pt.felipe.logbook.ui
 
 import android.graphics.Color as AColor
-import android.graphics.drawable.GradientDrawable
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Typeface
+import android.graphics.drawable.BitmapDrawable
 import android.util.Base64
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -30,14 +35,41 @@ import pt.felipe.logbook.engine.str
 /** Airport coordinates, fetched once per code from the engine's airport database. */
 object Airports {
     private val cache = mutableMapOf<String, GeoPoint?>()
+    private var version = 0
     suspend fun point(code: String): GeoPoint? {
         if (code.isBlank()) return null
+        // The airport database was rebuilt: look every code up again.
+        Store.airportsVersion.value.let { if (it != version) { cache.clear(); version = it } }
         if (code in cache) return cache[code]
         val a = runCatching { Store.api().get("/api/airport/$code") }.getOrNull()
         val p = a?.takeIf { it.str("icao").isNotEmpty() || it.double("lat") != 0.0 }?.let { GeoPoint(it.double("lat"), it.double("lon")) }
         cache[code] = p
         return p
     }
+}
+
+/** The airport dot with its code on the right, outlined in white so it reads on any tile. */
+private fun Marker.labelledDot(ctx: Context, code: String, color: Int) {
+    val d = ctx.resources.displayMetrics.density
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 12 * d; typeface = Typeface.DEFAULT_BOLD }
+    val r = 6 * d
+    val textW = paint.measureText(code)
+    val h = maxOf(2 * r, paint.fontSpacing).toInt() + 2
+    val w = (2 * r + 4 * d + textW + 2 * d).toInt()
+    val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+    val c = Canvas(bmp)
+    val cy = h / 2f
+    val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+    fill.color = AColor.WHITE; c.drawCircle(r, cy, r, fill)
+    fill.color = color; c.drawCircle(r, cy, r * 0.8f, fill)
+    val x = 2 * r + 4 * d
+    val y = cy - (paint.ascent() + paint.descent()) / 2
+    paint.style = Paint.Style.STROKE; paint.strokeWidth = 3 * d; paint.color = AColor.WHITE
+    c.drawText(code, x, y, paint)
+    paint.style = Paint.Style.FILL; paint.color = AColor.parseColor("#222222")
+    c.drawText(code, x, y, paint)
+    icon = BitmapDrawable(ctx.resources, bmp)
+    setAnchor(r / w, 0.5f) // the dot's centre sits on the airport
 }
 
 /** Enroute airports from the custom field of type "enroute", as upstream's getEnroute. */
@@ -60,14 +92,8 @@ fun FlightMap(flights: List<JsonObject>, height: Dp? = 320.dp, modifier: Modifie
         }
     }
     DisposableEffect(Unit) { onDispose { map.onDetach() } }
-    val dot = remember {
-        val px = (10 * ctx.resources.displayMetrics.density).toInt()
-        GradientDrawable().apply {
-            shape = GradientDrawable.OVAL
-            setColor(primary); setStroke(px / 5, AColor.WHITE); setSize(px, px)
-        }
-    }
-    LaunchedEffect(flights) {
+    val airportsVersion by Store.airportsVersion.collectAsState()
+    LaunchedEffect(flights, airportsVersion) {
         map.overlays.clear()
         val all = mutableListOf<GeoPoint>()
         val marked = mutableSetOf<String>()
@@ -95,8 +121,8 @@ fun FlightMap(flights: List<JsonObject>, height: Dp? = 320.dp, modifier: Modifie
                 all += p
                 if (marked.add(code)) map.overlays += Marker(map).apply {
                     position = p; title = code
-                    icon = dot // a small dot, like the web map, instead of osmdroid's large pin
-                    setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
+                    // A small dot with the code beside it, like the web map, instead of osmdroid's large pin.
+                    labelledDot(ctx, code, primary)
                 }
             }
         }

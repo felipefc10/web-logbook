@@ -133,7 +133,7 @@ fun AirportsScreen() {
                 Button({
                     scope.act("Airports database updated") {
                         updating = true
-                        try { Store.api().post("/api/airport/update-db"); all = Store.api().get("/api/airport/standard-list").list.filterIsInstance<JsonObject>() }
+                        try { Store.api().post("/api/airport/update-db"); Store.airportsRebuilt(); all = Store.api().get("/api/airport/standard-list").list.filterIsInstance<JsonObject>() }
                         finally { updating = false }
                     }
                 }, enabled = !updating) { Text(if (updating) "Updating…" else "Update now") }
