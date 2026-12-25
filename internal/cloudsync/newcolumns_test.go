@@ -186,16 +186,23 @@ func TestLeftoverColumnIsNotSentAgain(t *testing.T) {
 	}
 }
 
-// Fails when an update adds a column to a synced table.
-func TestSyncedColumnsAreKnown(t *testing.T) {
+// installedDB is a new database with the sync tables and triggers, but no engine: it needs no emulator.
+func installedDB(t *testing.T) *sql.DB {
+	t.Helper()
 	db, err := driver.OpenDB("sqlite", filepath.Join(t.TempDir(), "web-logbook.sql"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
+	t.Cleanup(func() { db.Close() })
 	if err := install(context.Background(), db); err != nil {
 		t.Fatal(err)
 	}
+	return db
+}
+
+// Fails when an update adds a column to a synced table.
+func TestSyncedColumnsAreKnown(t *testing.T) {
+	db := installedDB(t)
 	known := map[string]int{
 		"logbook": 31, "airports_custom": 7, "settings2": 2, "licensing": 10, "attachments": 4, "aircrafts": 3,
 		"aircraft_categories": 3, "currency": 11, "custom_fields": 8, "persons": 7, "person_to_log": 4, conflictsTable: 10,
@@ -213,14 +220,7 @@ func TestSyncedColumnsAreKnown(t *testing.T) {
 
 // API keys (upstream 5.1.0) open one instance's API: they are never queued, whatever happens to them.
 func TestAPIKeysAreNotQueued(t *testing.T) {
-	db, err := driver.OpenDB("sqlite", filepath.Join(t.TempDir(), "web-logbook.sql"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	if err := install(context.Background(), db); err != nil {
-		t.Fatal(err)
-	}
+	db := installedDB(t)
 	for _, q := range []string{
 		`DELETE FROM cloudsync_outbox`,
 		`INSERT INTO api_keys (uuid, name, key_hash, key_prefix, scope, created_at) VALUES ('k', 'made-up', 'hash', 'wlb_test', 'read_only', '2026-12-25 10:00:00')`,

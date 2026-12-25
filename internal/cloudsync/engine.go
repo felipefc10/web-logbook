@@ -351,9 +351,8 @@ func (e *Engine) applyPage(ctx context.Context, docs []remoteDoc, myDevice strin
 			return false, err
 		}
 		// A queued change that left the synced content as it was (a login
-		// change, an edit undone) is no edit: the remote version just applies. Nor is a
-		// value in a column that an older instance leaves out: applyRemote keeps it.
-		if pending.Valid && base != "" && (rowHash(local) == base || holdsMore(t, local, d.data) && rowHash(withoutNewer(t, local)) == base) {
+		// change, an edit undone) is no edit: the remote version just applies.
+		if pending.Valid && base != "" && unedited(t, local, d.data, base) {
 			if _, err := tx.ExecContext(ctx, `DELETE FROM cloudsync_outbox WHERE tbl = ? AND pk = ?`, d.table, d.pk); err != nil {
 				return false, err
 			}
