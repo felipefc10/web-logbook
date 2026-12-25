@@ -3,6 +3,7 @@ package driver
 import (
 	"database/sql"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -10,7 +11,7 @@ import (
 
 // oldDatabase makes a database as an earlier version left it, with made-up data: a flight to
 // another aerodrome, a round trip and a currency rule.
-func oldDatabase(t *testing.T, version string, undo ...string) string {
+func oldDatabase(t *testing.T, versions string, undo ...string) string {
 	t.Helper()
 	dsn := filepath.Join(t.TempDir(), "web-logbook.sql")
 	db, err := OpenDB(SQLite, dsn)
@@ -22,7 +23,10 @@ func oldDatabase(t *testing.T, version string, undo ...string) string {
 		`DROP VIEW logbook_view`,
 	}
 	steps = append(steps, undo...)
-	steps = append(steps, `DELETE FROM metadata`, `INSERT INTO metadata (version, created_at) VALUES ('`+version+`', '20261201 10:00:00')`)
+	steps = append(steps, `DELETE FROM metadata`)
+	for _, v := range strings.Split(versions, ",") {
+		steps = append(steps, `INSERT INTO metadata (version, created_at) VALUES ('`+v+`', '20261201 10:00:00')`)
+	}
 	for _, q := range steps {
 		_, err := db.Exec(q)
 		require.NoError(t, err, q)
@@ -54,18 +58,19 @@ func TestUpgradeFromBothLines(t *testing.T) {
 		byHand  = `UPDATE logbook SET cc_time = 40 WHERE uuid = 'local'` // entered on the round trip only
 	)
 	tests := []struct {
-		name    string
-		version string
-		undo    []string
-		want    map[string]int
+		name     string
+		versions string // as the metadata table has them
+		undo     []string
+		want     map[string]int
 	}{
 		{"5.0.2", "105", []string{noKeys, noTypes, noXC}, map[string]int{"away": 60, "local": 0}},
 		{"5.0.2-sync", "106", []string{noKeys, noTypes, byHand}, map[string]int{"away": 0, "local": 40}},
 		{"upstream 5.1.0", "107", []string{noXC}, map[string]int{"away": 60, "local": 0}},
+		{"5.0.2-sync, then upstream 5.1.0", "106,107", []string{byHand}, map[string]int{"away": 0, "local": 40}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			dsn := oldDatabase(t, tt.version, tt.undo...)
+			dsn := oldDatabase(t, tt.versions, tt.undo...)
 			for start := 1; start <= 2; start++ { // the second start changes nothing
 				db, err := OpenDB(SQLite, dsn)
 				require.NoError(t, err)
@@ -83,7 +88,7 @@ func TestUpgradeFromBothLines(t *testing.T) {
 				require.NoError(t, db.QueryRow(`SELECT COUNT(*) FROM api_keys`).Scan(&keys))
 				require.Zero(t, keys)
 				require.NoError(t, db.QueryRow(`SELECT COUNT(*) FROM metadata`).Scan(&versions))
-				require.Equal(t, 2, versions)
+				require.Equal(t, strings.Count(tt.versions, ",")+2, versions)
 				require.NoError(t, db.Close())
 			}
 		})

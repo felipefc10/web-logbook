@@ -107,7 +107,7 @@ func install(ctx context.Context, db *sql.DB) error {
 		if err != nil {
 			return err
 		}
-		if err := noteNewColumns(ctx, db, t, cols); err != nil {
+		if err := noteNewColumns(ctx, db, t); err != nil {
 			return err
 		}
 		for _, q := range triggerSQL(t, cols) {

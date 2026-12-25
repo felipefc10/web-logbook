@@ -351,8 +351,9 @@ func (e *Engine) applyPage(ctx context.Context, docs []remoteDoc, myDevice strin
 			return false, err
 		}
 		// A queued change that left the synced content as it was (a login
-		// change, an edit undone) is no edit: the remote version just applies.
-		if pending.Valid && base != "" && rowHash(local) == base {
+		// change, an edit undone) is no edit: the remote version just applies. Nor is a
+		// value in a column that an older instance leaves out: applyRemote keeps it.
+		if pending.Valid && base != "" && (rowHash(local) == base || holdsMore(t, local, d.data) && rowHash(withoutNewer(t, local)) == base) {
 			if _, err := tx.ExecContext(ctx, `DELETE FROM cloudsync_outbox WHERE tbl = ? AND pk = ?`, d.table, d.pk); err != nil {
 				return false, err
 			}
@@ -366,8 +367,12 @@ func (e *Engine) applyPage(ctx context.Context, docs []remoteDoc, myDevice strin
 			continue
 		}
 		if sameRow(t, local, d.data) {
-			if holdsMore(local, d.data) {
-				continue // stays queued: the cloud copy lacks a column we have
+			if holdsMore(t, local, d.data) {
+				// Stays queued, no older than the version it completes: the cloud copy lacks a column we have.
+				if _, err := tx.ExecContext(ctx, `UPDATE cloudsync_outbox SET changed_at = MAX(changed_at, ?) WHERE tbl = ? AND pk = ?`, d.changedAt, d.table, d.pk); err != nil {
+					return false, err
+				}
+				continue
 			}
 			if _, err := tx.ExecContext(ctx, `DELETE FROM cloudsync_outbox WHERE tbl = ? AND pk = ? AND changed_at = ?`, d.table, d.pk, pending.Int64); err != nil {
 				return false, err

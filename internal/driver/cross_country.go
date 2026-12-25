@@ -10,10 +10,17 @@ import (
 	"github.com/vsimakhin/web-logbook/internal/models"
 )
 
-const (
-	crossCountrySchema = 106 // the fork's version that added logbook.cc_time
-	upstreamSchema     = 107 // upstream 5.1.0, without cc_time; the fork went from 106 to 108
-)
+// crossCountryMissing reports whether a database at this schema version has no stored cross-country
+// time yet. The fork added logbook.cc_time in 106; upstream's own 107 (5.1.0) does not have it, unless
+// the fork had the database before.
+func crossCountryMissing(db *sql.DB, version int) bool {
+	if version != 107 {
+		return version < 106
+	}
+	var fork bool
+	err := db.QueryRow(`SELECT EXISTS (SELECT 1 FROM metadata WHERE version = '106')`).Scan(&fork)
+	return err == nil && !fork
+}
 
 // legacyCrossCountry is the rule the engine used before schema 106: away from the departure, or
 // tagged "XC" (the owner's round trips with a landing elsewhere, before cc_time could be entered).

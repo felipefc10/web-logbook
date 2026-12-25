@@ -80,7 +80,7 @@ func validateDB(db *sql.DB, engine string) error {
 		}
 
 		// fork: cc_time is stored from schema 106; fill it once for the flights logged before
-		if v, err := strconv.Atoi(version); err == nil && (v < crossCountrySchema || v == upstreamSchema) {
+		if v, err := strconv.Atoi(version); err == nil && crossCountryMissing(db, v) {
 			if err := fillCrossCountry(db); err != nil {
 				return fmt.Errorf("cross-country migration failed: %w", err)
 			}

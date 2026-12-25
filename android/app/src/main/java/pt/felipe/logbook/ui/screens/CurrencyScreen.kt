@@ -51,7 +51,8 @@ fun CurrencyScreen() {
     var editing by remember { mutableStateOf<JsonObject?>(null) }
     var presets by remember { mutableStateOf(false) }
     suspend fun load() { rules = Store.api().get("/api/currency/list").list.filterIsInstance<JsonObject>() }
-    LaunchedEffect(Unit) { scope.act { load() } }
+    val synced = Store.sync.collectAsState().value.long("applied")
+    LaunchedEffect(synced) { scope.act { load() } } // again when sync changed a rule, or saving an old copy would undo it
     val tf = Store.timeFormat
     val metrics = currencyMetrics().toMap()
 
