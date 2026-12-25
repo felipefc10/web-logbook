@@ -99,11 +99,14 @@ const val BLANK = "(Blanks)"
 /** The cell as the table shows it, or [BLANK]: what the Excel-style filter lists and matches. */
 fun cellText(c: Col, f: JsonObject): String = c.value(f).replace(Regex("\\s+"), " ").trim().ifEmpty { BLANK }
 
-/** How a column's cells sort: times and numbers as numbers, dates as dates, the rest as text. */
+/**
+ * How a column's cells sort: times and numbers as numbers, dates as dates, the rest as text. Flights
+ * on the same day go by departure time, as upstream's dateWithDepartureTimeComparator.
+ */
 private fun sortKey(c: Col, f: JsonObject): Comparable<*> = when (c.kind) {
     Kind.TIME -> c.minutes?.invoke(f) ?: 0
     Kind.NUMBER -> c.count?.invoke(f)?.toDouble() ?: c.value(f).toDoubleOrNull() ?: 0.0
-    Kind.DATE -> f.str("date")
+    Kind.DATE -> "${f.str("date")} ${f.str("departure.time")}"
     else -> c.value(f).lowercase()
 }
 
