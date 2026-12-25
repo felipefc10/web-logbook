@@ -70,6 +70,17 @@ class FiltersTest {
         assertEquals(listOf("c", "b", "a"), sortFlights(all, cols[2], ascending = true).map { it.str("uuid") })
         assertEquals(listOf("c", "b", "a"), sortFlights(all, cols[0], ascending = false).map { it.str("uuid") })
     }
+    // Upstream's dateWithDepartureTimeComparator cases.
+    @Test fun sameDayFlightsSortByDepartureTime() {
+        val late = flight("""{"uuid":"late","date":"2012-09-21","departure":{"time":"0744"}}""")
+        val early = flight("""{"uuid":"early","date":"2012-09-21","departure":{"time":"0458"}}""")
+        val noTime = flight("""{"uuid":"none","date":"2012-09-21"}""")
+        val dayBefore = flight("""{"uuid":"before","date":"2012-09-20","departure":{"time":"1200"}}""")
+        val day = listOf(late, noTime, early, dayBefore)
+        assertEquals(listOf("before", "none", "early", "late"), sortFlights(day, cols[0], ascending = true).map { it.str("uuid") })
+        assertEquals(listOf("late", "early", "none", "before"), sortFlights(day, cols[0], ascending = false).map { it.str("uuid") })
+        assertEquals(listOf("2012-09-20" to 1, "2012-09-21" to 3), distinctValues(cols[0], day)) // the filter still lists days
+    }
     @Test fun countsOnlyFiltersThatApply() =
         assertEquals(2, activeFilters(listOf(inList("departure_place", "LPPT"), LogFilter("uuid", "uuids", "a"), LogFilter("gone", "contains", "x")), cols))
     @Test fun groupsDatesByYearAndMonthWithBlanksApart() {

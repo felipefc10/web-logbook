@@ -58,9 +58,17 @@ fun subMetrics(rule: JsonObject): List<JsonObject> {
 fun metricValue(f: JsonObject, metric: String): Int =
     if (metric == "landings.all") f.int("landings.day") + f.int("landings.night") else f.int(metric)
 
+private fun typesOf(aircraftTypes: String): Set<String> =
+    aircraftTypes.split(',').map { it.trim().lowercase() }.filter { it.isNotEmpty() }.toSet()
+
+/** Upstream's filterFlightsByRule: the category filter and the aircraft type filter must both match. */
 private fun filtered(flights: List<JsonObject>, rule: JsonObject, aircrafts: List<JsonObject>): List<JsonObject> {
     val regs = regsFor(rule.str("filters"), aircrafts)
-    return flights.filter { regs.isEmpty() || it.str("aircraft.reg_name") in regs }
+    val types = typesOf(rule.str("aircraft_types"))
+    return flights.filter {
+        (regs.isEmpty() || it.str("aircraft.reg_name") in regs) &&
+            (types.isEmpty() || it.str("aircraft.model").trim().lowercase() in types)
+    }
 }
 
 fun evaluateCurrency(flights: List<JsonObject>, rule: JsonObject, aircrafts: List<JsonObject>, now: LocalDateTime = LocalDateTime.now()): CurrencyResult? {
