@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/vsimakhin/web-logbook/internal/driver"
 	"github.com/vsimakhin/web-logbook/internal/models"
@@ -72,5 +73,23 @@ func TestUpdateFlightRecordsDistanceSkipsNullPlaces(t *testing.T) {
 	}
 	if n != 0 {
 		t.Errorf("%d flights without a place were given a distance, want 0", n)
+	}
+}
+
+// The cache reads the airports of every route. If it did that with its first read still open, a write
+// queued between the two reads (a sync right after the start) would block both until SQLite gives up.
+func TestCreateDistanceCacheReadsOneAtATime(t *testing.T) {
+	db, m := newDistanceDB(t)
+	db.SetMaxOpenConns(1) // a second read while the first is open cannot start
+
+	done := make(chan struct{})
+	go func() {
+		m.CreateDistanceCache()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the cache still holds its first read open while it reads the airports")
 	}
 }
