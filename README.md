@@ -67,6 +67,14 @@ The application will automatically create a local SQLite database on the first s
 
 # Changelog
 
+## [5.1.0] - 23.12.2026
+
+- Update: Golang and npm packages/security patches.
+- New: Named API keys can now be created and revoked in Settings (with optional read-only scope).
+- New: Currency rules can now be filtered by aircraft type in addition to aircraft categories.
+- Fix: Table sorting state is now preserved in local storage across navigation.
+- Fix: Sorting the logbook by date now uses departure time as a tie-breaker for flights on the same day.
+
 ## [5.0.2] - 01.12.2026
 
 - Fix: Night time calculation for return flights.
@@ -199,6 +207,10 @@ Prebuilt [binaries](https://github.com/vsimakhin/web-logbook/releases/latest) ar
 
 You can access the application using any modern browser with JavaScript enabled.
 
+## iOS Application
+
+There is a [native iOS app](https://github.com/benbox69/web-logbook-ios) for the web-logbook built by [benbox69](https://github.com/benbox69). Give it a try https://apps.apple.com/app/id6830904745
+
 ## Database
 
 No external database or other dependencies are needed. SQLite is built into the application and is used by default, and the database file is created automatically on the first start.
@@ -227,6 +239,7 @@ MySQL is optional, for those who prefer to store the data on a separate server. 
 ![EASA/UK CAA Logbook mobile](./readme-assets/mobile-friendly.png)
 
 - Custom themes [support](#custom-css-and-js)
+- Native iOS application https://apps.apple.com/app/id6830904745 built by [benbox69](https://github.com/benbox69)
 
 ## Flight Records
 
@@ -435,7 +448,18 @@ The backend exposes a REST (sort of) API for access to all logbook functionality
 
 ### Authentication
 
-If authentication is enabled you need to use Bearer token
+If authentication is enabled, API requests require an `Authorization: Bearer <token>` header. You can use either a long-lived **API key** or a 24-hour **login JWT**.
+
+#### API keys (recommended for integrations)
+
+You can create and revoke named API keys in **Settings → Authentication → API Keys** (with an optional **Read-only** scope that allows only `GET`/`HEAD`/`OPTIONS` requests). API keys do not expire until revoked, and cannot access `/api/settings/*`, `/api/db/*`, `/api/auth/api-keys*`, or `/api/logout`.
+
+```bash
+curl http://127.0.0.1:4000/api/logbook/data \
+  -H "Authorization: Bearer wlb_your_api_key_here"
+```
+
+#### Login JWT (24h expiry)
 
 ```bash
 # get token
@@ -535,6 +559,7 @@ Thanks for bug reports, testing, improvements, and features suggestions:
   <a href="https://github.com/BabyDino" title="BabyDino"><img src="https://github.com/BabyDino.png" width="40" height="40" alt="BabyDino" /></a>
   <a href="https://github.com/mreif08" title="mreif08"><img src="https://github.com/mreif08.png" width="40" height="40" alt="mreif08" /></a>
   <a href="https://github.com/Shmiddy" title="Shmiddy"><img src="https://github.com/Shmiddy.png" width="40" height="40" alt="Shmiddy" /></a>
+  <a href="https://github.com/BabyDino" title="BabyDino"><img src="https://github.com/BabyDino.png" width="40" height="40" alt="BabyDino" /></a>
 </p>
 
 ---

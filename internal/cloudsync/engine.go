@@ -197,6 +197,9 @@ func (e *Engine) cycle(ctx context.Context) error {
 	if err := e.join(ctx); err != nil {
 		return err
 	}
+	if err := e.fillNewColumns(ctx, token, id); err != nil {
+		return err
+	}
 	// A push refused because another instance wrote the row first is retried
 	// after pulling that write, which is where conflicts are detected.
 	for round := 0; round < 3; round++ {
@@ -292,16 +295,21 @@ func (e *Engine) pull(ctx context.Context, token string, id identity) error {
 			return err
 		}
 		if applied {
-			e.stMu.Lock()
-			e.applied++
-			e.stMu.Unlock()
-			if e.onApplied != nil {
-				e.onApplied()
-			}
+			e.noteApplied()
 		}
 		if len(docs) < pageSize {
 			return nil
 		}
+	}
+}
+
+// noteApplied tells the screens and the caches that sync changed local data.
+func (e *Engine) noteApplied() {
+	e.stMu.Lock()
+	e.applied++
+	e.stMu.Unlock()
+	if e.onApplied != nil {
+		e.onApplied()
 	}
 }
 
@@ -344,20 +352,27 @@ func (e *Engine) applyPage(ctx context.Context, docs []remoteDoc, myDevice strin
 		}
 		// A queued change that left the synced content as it was (a login
 		// change, an edit undone) is no edit: the remote version just applies.
-		if pending.Valid && base != "" && rowHash(local) == base {
+		if pending.Valid && base != "" && unedited(t, local, d.data, base) {
 			if _, err := tx.ExecContext(ctx, `DELETE FROM cloudsync_outbox WHERE tbl = ? AND pk = ?`, d.table, d.pk); err != nil {
 				return false, err
 			}
 			pending.Valid = false
 		}
 		if !pending.Valid {
-			if err := apply(ctx, tx, t, d); err != nil {
+			if err := applyRemote(ctx, tx, t, d, local); err != nil {
 				return false, err
 			}
 			applied = true
 			continue
 		}
 		if sameRow(t, local, d.data) {
+			if holdsMore(t, local, d.data) {
+				// Stays queued, no older than the version it completes: the cloud copy lacks a column we have.
+				if _, err := tx.ExecContext(ctx, `UPDATE cloudsync_outbox SET changed_at = MAX(changed_at, ?) WHERE tbl = ? AND pk = ?`, d.changedAt, d.table, d.pk); err != nil {
+					return false, err
+				}
+				continue
+			}
 			if _, err := tx.ExecContext(ctx, `DELETE FROM cloudsync_outbox WHERE tbl = ? AND pk = ? AND changed_at = ?`, d.table, d.pk, pending.Int64); err != nil {
 				return false, err
 			}
@@ -369,13 +384,13 @@ func (e *Engine) applyPage(ctx context.Context, docs []remoteDoc, myDevice strin
 		quiet := t.name == conflictsTable || (fresh && pending.Int64 == 0)
 		c := conflictRec{t: t, pk: d.pk}
 		if remoteWins {
-			if err := apply(ctx, tx, t, d); err != nil {
-				return false, err
-			}
-			applied = true
 			if _, err := tx.ExecContext(ctx, `DELETE FROM cloudsync_outbox WHERE tbl = ? AND pk = ?`, d.table, d.pk); err != nil {
 				return false, err
 			}
+			if err := applyRemote(ctx, tx, t, d, local); err != nil {
+				return false, err
+			}
+			applied = true
 			c.winDev, c.winChanged, c.winData = d.deviceName, d.changedAt, d.data
 			c.loseDev, c.loseChanged, c.loseData = e.cfg.DeviceName, pending.Int64, local
 		} else {

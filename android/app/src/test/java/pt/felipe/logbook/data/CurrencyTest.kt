@@ -72,6 +72,58 @@ class CurrencyTest {
         assertNull(evaluateCurrency(emptyList(), rule, ac))
     }
 
+    // Upstream's "evaluateCurrency with aircraft_types and filters" cases.
+    private val fleet = listOf(
+        obj("""{"reg":"OK-ABC","model":"C172","category":"SEP"}"""),
+        obj("""{"reg":"OK-DEF","model":"PA28","category":"SEP"}"""),
+        obj("""{"reg":"OK-GHI","model":"PA34","category":"MEP"}"""),
+    )
+    private val byType = listOf(
+        obj("""{"date":"2026-05-10","aircraft":{"reg_name":"OK-ABC","model":"C172"},"time":{"total_time":60}}"""),
+        obj("""{"date":"2026-05-11","aircraft":{"reg_name":"OK-DEF","model":"PA28"},"time":{"total_time":120}}"""),
+        obj("""{"date":"2026-05-12","aircraft":{"reg_name":"OK-GHI","model":"PA34"},"time":{"total_time":180}}"""),
+    )
+    private fun typeRule(types: String, filters: String = "", target: Int = 1, frame: String = """{"unit":"all_time"}""") =
+        obj("""{"metric":"time.total_time","comparison":">=","target_value":$target,"time_frame":$frame,"filters":"$filters","aircraft_types":"$types"}""")
+
+    @Test fun aircraftTypeFilterIgnoresCase() {
+        val r = evaluateCurrency(byType, typeRule("c172"), fleet)!!
+        assertEquals(60, r.current)
+        assertTrue(r.meets)
+    }
+
+    @Test fun severalAircraftTypes() {
+        val r = evaluateCurrency(byType, typeRule("C172, PA34", target = 3), fleet)!!
+        assertEquals(240, r.current)
+        assertTrue(r.meets)
+    }
+
+    @Test fun categoryAndAircraftTypeMustBothMatch() {
+        val r = evaluateCurrency(byType, typeRule("PA28, PA34", filters = "SEP"), fleet)!!
+        assertEquals(120, r.current)
+        assertTrue(r.meets)
+    }
+
+    @Test fun noFlightOnTheAircraftType() {
+        val r = evaluateCurrency(byType, typeRule("B738"), fleet)!!
+        assertEquals(0, r.current)
+        assertFalse(r.meets)
+    }
+
+    @Test fun aRuleFromBeforeAircraftTypesCountsEveryType() {
+        assertEquals(360, evaluateCurrency(byType, typeRule(""), fleet)!!.current)
+        val old = obj("""{"metric":"time.total_time","comparison":">=","target_value":1,"time_frame":{"unit":"all_time"},"filters":""}""")
+        assertEquals(360, evaluateCurrency(byType, old, fleet)!!.current)
+    }
+
+    @Test fun expiryCountsOnlyTheAircraftType() {
+        val frame = """{"unit":"days","value":90}"""
+        val today = LocalDate.of(2026, 5, 20)
+        assertEquals(LocalDate.of(2026, 8, 8), currencyExpiry(byType, typeRule("C172", frame = frame), fleet, today))
+        assertEquals(LocalDate.of(2026, 8, 10), currencyExpiry(byType, typeRule("", frame = frame), fleet, today))
+        assertNull(currencyExpiry(byType, typeRule("B738", frame = frame), fleet, today))
+    }
+
     @Test fun statusColours() {
         assertEquals("success", statusColor(true, 100.0, ">="))
         assertEquals("warning", statusColor(false, 80.0, ">="))

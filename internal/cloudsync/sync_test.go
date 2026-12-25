@@ -42,6 +42,12 @@ func emulator(t *testing.T) string {
 
 func newInst(t *testing.T, uid, name string) *inst {
 	t.Helper()
+	return openInst(t, uid, name, func(*sql.DB) {})
+}
+
+// openInst lets prepare change the new database before sync starts on it.
+func openInst(t *testing.T, uid, name string, prepare func(*sql.DB)) *inst {
+	t.Helper()
 	url := emulator(t)
 	dir := t.TempDir()
 	db, err := driver.OpenDB("sqlite", filepath.Join(dir, "web-logbook.sql"))
@@ -49,6 +55,7 @@ func newInst(t *testing.T, uid, name string) *inst {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { db.Close() })
+	prepare(db)
 	cfg := Config{ProjectID: "demo-logbook", DeviceName: name, FirestoreURL: url}
 	e, err := New(context.Background(), db, filepath.Join(dir, "web-logbook.sql.sync-account.json"), cfg, t.Logf, nil)
 	if err != nil {
