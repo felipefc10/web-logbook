@@ -197,6 +197,9 @@ func (e *Engine) cycle(ctx context.Context) error {
 	if err := e.join(ctx); err != nil {
 		return err
 	}
+	if err := e.fillNewColumns(ctx, token, id); err != nil {
+		return err
+	}
 	// A push refused because another instance wrote the row first is retried
 	// after pulling that write, which is where conflicts are detected.
 	for round := 0; round < 3; round++ {
@@ -292,16 +295,21 @@ func (e *Engine) pull(ctx context.Context, token string, id identity) error {
 			return err
 		}
 		if applied {
-			e.stMu.Lock()
-			e.applied++
-			e.stMu.Unlock()
-			if e.onApplied != nil {
-				e.onApplied()
-			}
+			e.noteApplied()
 		}
 		if len(docs) < pageSize {
 			return nil
 		}
+	}
+}
+
+// noteApplied tells the screens and the caches that sync changed local data.
+func (e *Engine) noteApplied() {
+	e.stMu.Lock()
+	e.applied++
+	e.stMu.Unlock()
+	if e.onApplied != nil {
+		e.onApplied()
 	}
 }
 
@@ -355,9 +363,17 @@ func (e *Engine) applyPage(ctx context.Context, docs []remoteDoc, myDevice strin
 				return false, err
 			}
 			applied = true
+			if holdsMore(local, d.data) {
+				if err := requeue(ctx, tx, d); err != nil {
+					return false, err
+				}
+			}
 			continue
 		}
 		if sameRow(t, local, d.data) {
+			if holdsMore(local, d.data) {
+				continue // stays queued: the cloud copy lacks a column we have
+			}
 			if _, err := tx.ExecContext(ctx, `DELETE FROM cloudsync_outbox WHERE tbl = ? AND pk = ? AND changed_at = ?`, d.table, d.pk, pending.Int64); err != nil {
 				return false, err
 			}
@@ -375,6 +391,11 @@ func (e *Engine) applyPage(ctx context.Context, docs []remoteDoc, myDevice strin
 			applied = true
 			if _, err := tx.ExecContext(ctx, `DELETE FROM cloudsync_outbox WHERE tbl = ? AND pk = ?`, d.table, d.pk); err != nil {
 				return false, err
+			}
+			if holdsMore(local, d.data) {
+				if err := requeue(ctx, tx, d); err != nil {
+					return false, err
+				}
 			}
 			c.winDev, c.winChanged, c.winData = d.deviceName, d.changedAt, d.data
 			c.loseDev, c.loseChanged, c.loseData = e.cfg.DeviceName, pending.Int64, local

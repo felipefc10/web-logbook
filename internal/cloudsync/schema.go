@@ -25,8 +25,8 @@ type table struct {
 const conflictsTable = "cloudsync_conflicts"
 
 // syncedTables lists every table that is copied between instances. The airport
-// database, auth tokens and schema metadata stay local: each instance downloads
-// its own airports and keeps its own login.
+// database, auth tokens, API keys and schema metadata stay local: each instance
+// downloads its own airports and keeps its own login and keys.
 var syncedTables = []table{
 	{"logbook", "uuid"},
 	{"airports_custom", "name"},
@@ -90,6 +90,7 @@ var ownTables = []string{
 		loser_changed INTEGER NOT NULL,
 		loser_data TEXT
 	)`,
+	newColumnsTable,
 }
 
 // install creates the sync tables and the change-capture triggers. It is safe
@@ -104,6 +105,9 @@ func install(ctx context.Context, db *sql.DB) error {
 	for _, t := range syncedTables {
 		cols, err := columns(ctx, db, t.name)
 		if err != nil {
+			return err
+		}
+		if err := noteNewColumns(ctx, db, t, cols); err != nil {
 			return err
 		}
 		for _, q := range triggerSQL(t, cols) {
@@ -127,7 +131,7 @@ func triggerSQL(t table, cols []string) []string {
 	// start) must not create work or false conflicts.
 	var changed []string
 	for _, c := range cols {
-		changed = append(changed, fmt.Sprintf("OLD.%q IS NOT NEW.%q", c, c))
+		changed = append(changed, changedExpr(c))
 	}
 	name := "cloudsync_" + t.name
 	return []string{
@@ -140,6 +144,9 @@ func triggerSQL(t table, cols []string) []string {
 		fmt.Sprintf(`CREATE TRIGGER %s_ad AFTER DELETE ON %s WHEN %s BEGIN %s END`, name, t.name, when, enqueue("OLD")),
 	}
 }
+
+// changedExpr is the update trigger's test that a column changed.
+func changedExpr(col string) string { return fmt.Sprintf("OLD.%q IS NOT NEW.%q", col, col) }
 
 // columns returns the column names of a table as this instance's schema has them.
 func columns(ctx context.Context, q queryer, name string) ([]string, error) {

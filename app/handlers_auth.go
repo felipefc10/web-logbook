@@ -197,6 +197,7 @@ func isAPIKeyRestrictedPath(path string) bool {
 	return strings.HasPrefix(path, "/api/settings") ||
 		strings.HasPrefix(path, "/api/db") ||
 		strings.HasPrefix(path, "/api/auth/api-keys") ||
+		strings.HasPrefix(path, "/api/sync") || // fork: the sync account and conflicts, which hold settings
 		path == "/api/logout"
 }
 

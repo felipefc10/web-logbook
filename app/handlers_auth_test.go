@@ -54,6 +54,7 @@ func TestIsAPIKeyRestrictedPath(t *testing.T) {
 		{"/api/auth/api-keys", true},
 		{"/api/auth/api-keys/123", true},
 		{"/api/logout", true},
+		{"/api/sync/conflicts", true},
 		{"/api/logbook/data", false},
 		{"/api/logbook/new", false},
 		{"/api/aircraft/list", false},
