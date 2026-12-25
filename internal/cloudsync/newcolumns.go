@@ -14,7 +14,7 @@ import (
 //   - an instance that gains a column fills it from the cloud before it pushes
 //     anything (noteNewColumns, fillNewColumns)
 //   - an instance that holds a value the cloud copy lacks sends the row again
-//     (holdsMore, requeue)
+//     (holdsMore, applyRemote)
 
 const newColumnsTable = `CREATE TABLE IF NOT EXISTS cloudsync_new_columns (
 		tbl TEXT NOT NULL,
@@ -147,11 +147,14 @@ func holdsMore(local, remote Row) bool {
 	return false
 }
 
-// requeue sends our row again, completed with the columns the cloud copy lost.
-// It keeps the time of the edit it completes, so it never beats a newer one.
-func requeue(ctx context.Context, tx *sql.Tx, d remoteDoc) error {
-	_, err := tx.ExecContext(ctx, `INSERT INTO cloudsync_outbox (tbl, pk, changed_at) VALUES (?, ?, ?)
-		ON CONFLICT (tbl, pk) DO UPDATE SET changed_at = excluded.changed_at`, d.table, d.pk, d.changedAt)
+// applyRemote takes over the remote version of our row. If an older instance wrote
+// it, the row is sent again, completed with the columns the cloud copy lost. It
+// keeps the time of the edit it completes, so it never beats a newer one.
+func applyRemote(ctx context.Context, tx *sql.Tx, t table, d remoteDoc, local Row) error {
+	if err := apply(ctx, tx, t, d); err != nil || !holdsMore(local, d.data) {
+		return err
+	}
+	_, err := tx.ExecContext(ctx, `INSERT INTO cloudsync_outbox (tbl, pk, changed_at) VALUES (?, ?, ?)`, d.table, d.pk, d.changedAt)
 	return err
 }
 

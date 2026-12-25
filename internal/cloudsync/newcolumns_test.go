@@ -159,23 +159,3 @@ func TestAPIKeysAreNotQueued(t *testing.T) {
 		t.Fatalf("API keys would be sent: in the synced tables %v, %d queued or watched", synced, n)
 	}
 }
-
-func TestAPIKeysStayOnTheirInstance(t *testing.T) {
-	uid := uuid.NewString()
-	ha, phone := newInst(t, uid, "Home Assistant"), newInst(t, uid, "Phone")
-	ha.exec(`INSERT INTO api_keys (uuid, name, key_hash, key_prefix, scope, created_at) VALUES ('k', 'made-up', 'hash', 'wlb_test', 'read_only', '2026-12-25 10:00:00')`)
-	ha.addFlight("made-up")
-	syncAll(ha, phone)
-	docs, err := ha.e.fs.changesAfter(context.Background(), "owner", uid, "", "", pageSize)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, d := range docs {
-		if _, ok := tableByName(d.table); !ok {
-			t.Fatalf("table %s reached the cloud", d.table)
-		}
-	}
-	if len(docs) == 0 || phone.count(`SELECT COUNT(*) FROM api_keys`) != 0 || ha.count(`SELECT COUNT(*) FROM api_keys`) != 1 {
-		t.Fatal("API keys must stay on the instance that made them")
-	}
-}

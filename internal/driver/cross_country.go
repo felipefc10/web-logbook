@@ -10,16 +10,10 @@ import (
 	"github.com/vsimakhin/web-logbook/internal/models"
 )
 
-// crossCountrySchema is the schema version that added logbook.cc_time (fork).
-const crossCountrySchema = 106
-
-// crossCountryStored reports whether the logbook table has the cc_time column.
-func crossCountryStored(db *sql.DB) bool {
-	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
-	defer cancel()
-	_, err := db.ExecContext(ctx, `SELECT cc_time FROM logbook WHERE 1=2`)
-	return err == nil
-}
+const (
+	crossCountrySchema = 106 // the fork's version that added logbook.cc_time
+	upstreamSchema     = 107 // upstream 5.1.0, without cc_time; the fork went from 106 to 108
+)
 
 // legacyCrossCountry is the rule the engine used before schema 106: away from the departure, or
 // tagged "XC" (the owner's round trips with a landing elsewhere, before cc_time could be entered).
