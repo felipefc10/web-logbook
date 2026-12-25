@@ -96,13 +96,11 @@ func (e *Engine) fillNewColumn(ctx context.Context, token string, id identity, t
 		}
 		filled = true
 	}
-	for _, q := range []string{
-		`UPDATE cloudsync_state SET applying = 0 WHERE id = 1`,
-		`DELETE FROM cloudsync_new_columns WHERE tbl = '` + t.name + `' AND col = '` + col + `'`,
-	} {
-		if _, err := tx.ExecContext(ctx, q); err != nil {
-			return err
-		}
+	if _, err := tx.ExecContext(ctx, `UPDATE cloudsync_state SET applying = 0 WHERE id = 1`); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM cloudsync_new_columns WHERE tbl = ? AND col = ?`, t.name, col); err != nil {
+		return err
 	}
 	if err := tx.Commit(); err != nil {
 		return err
@@ -153,12 +151,24 @@ func withoutNewer(t table, r Row) Row {
 	return o
 }
 
+// unedited reports whether our row still has the content that was last synced, whose hash is base.
+// A value in a column that an older instance left out is no edit either: applyRemote keeps it.
+func unedited(t table, local, remote Row, base string) bool {
+	if rowHash(local) == base {
+		return true
+	}
+	return holdsMore(t, local, remote) && rowHash(withoutNewer(t, local)) == base
+}
+
 // applyRemote takes over the remote version of our row. If an older instance wrote
 // it, the row is sent again, completed with the columns the cloud copy lost. It
 // keeps the time of the edit it completes, so it never beats a newer one.
 func applyRemote(ctx context.Context, tx *sql.Tx, t table, d remoteDoc, local Row) error {
-	if err := apply(ctx, tx, t, d); err != nil || !holdsMore(t, local, d.data) {
+	if err := apply(ctx, tx, t, d); err != nil {
 		return err
+	}
+	if !holdsMore(t, local, d.data) {
+		return nil
 	}
 	_, err := tx.ExecContext(ctx, `INSERT INTO cloudsync_outbox (tbl, pk, changed_at) VALUES (?, ?, ?)`, d.table, d.pk, d.changedAt)
 	return err
