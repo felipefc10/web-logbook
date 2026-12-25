@@ -57,7 +57,8 @@ func (m *DBModel) UpdateFlightRecordsDistance() {
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 
-	query := "SELECT uuid, departure_place, arrival_place FROM logbook WHERE distance IS NULL"
+	query := "SELECT uuid, departure_place, arrival_place FROM logbook " +
+		"WHERE distance IS NULL AND departure_place IS NOT NULL AND arrival_place IS NOT NULL"
 	rows, err := m.DB.QueryContext(ctx, query)
 
 	if err != nil {
@@ -74,6 +75,7 @@ func (m *DBModel) UpdateFlightRecordsDistance() {
 	for rows.Next() {
 		var fr FlightRecord
 		if err := rows.Scan(&fr.UUID, &fr.Departure.Place, &fr.Arrival.Place); err != nil {
+			tx.Rollback()
 			return
 		}
 
