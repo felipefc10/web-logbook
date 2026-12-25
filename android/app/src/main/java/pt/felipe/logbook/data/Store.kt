@@ -4,14 +4,19 @@ import android.content.Context
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import pt.felipe.logbook.engine.Api
 import pt.felipe.logbook.engine.Engine
 import pt.felipe.logbook.engine.bool
@@ -36,6 +41,9 @@ object Store {
     val models = MutableStateFlow<List<JsonObject>>(emptyList())
     private val _sync = MutableStateFlow<JsonElement?>(null)
     val sync: StateFlow<JsonElement?> = _sync.asStateFlow()
+    /** Syncs under way because the app was opened (two when it is left and reopened quickly).
+     *  The minute rounds do not count. */
+    val syncing = MutableStateFlow(0)
     val error = MutableStateFlow<String?>(null)
     val ready = MutableStateFlow(false)
     /** Bumped when the airport database is rebuilt, so maps look their airports up again. */
@@ -43,32 +51,50 @@ object Store {
 
     suspend fun api(): Api = Engine.ensure(appContext)
 
+    private var polling: Job? = null
+
     fun start(ctx: Context) {
         appContext = ctx.applicationContext
-        scope.launch {
+        if (polling?.isActive == true) return // the activity was recreated, the process still polls
+        polling = scope.launch {
             runCatching { api() }.onFailure { error.value = it.message; return@launch }
             refresh()
             ready.value = true
-            var applied = -1L
             while (true) {
-                // While the app is open the sync chip stays current, and data
-                // that arrived from the cloud shows up without a manual refresh.
-                // Only rounds that changed local data reload the screens.
-                runCatching {
-                    val s = api().get("/api/sync/status")
-                    _sync.value = s
-                    val now = s.long("applied")
-                    if (now != applied) {
-                        if (applied >= 0) refresh()
-                        applied = now
-                    }
-                }
+                readSync()
                 delay(4000)
             }
         }
     }
 
-    suspend fun refresh() {
+    /** Syncs now that the app is on screen, and shows what came in before the chip stops saying so. */
+    suspend fun syncOnOpen() {
+        syncing.update { it + 1 }
+        runCatching { api().post("/api/sync/foreground", JsonPrimitive(true)) } // answers when the sync is done
+        readSync()
+        syncing.update { it - 1 }
+    }
+
+    private val syncLock = Mutex()
+    private var applied = 0L
+
+    /** While the app is open the sync chip stays current, and data that arrived from the cloud shows up
+     *  without a manual refresh. Only rounds that changed local data reload the screens. */
+    private suspend fun readSync() = syncLock.withLock {
+        runCatching {
+            val s = api().get("/api/sync/status")
+            _sync.value = s
+            val now = s.long("applied")
+            if (now != applied) {
+                refresh()
+                applied = now
+            }
+        }
+    }
+
+    private val refreshLock = Mutex() // an older read must not land on top of a newer one
+
+    suspend fun refresh() = refreshLock.withLock {
         runCatching {
             val a = api()
             settings.value = a.get("/api/settings/list") as? JsonObject ?: JsonObject(emptyMap())

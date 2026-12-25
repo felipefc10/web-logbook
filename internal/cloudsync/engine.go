@@ -36,10 +36,11 @@ const (
 	maxRow    = 900_000 // Firestore documents hold up to 1 MiB
 	interval  = time.Minute
 	debounce  = 3 * time.Second
-	// The first round waits for upstream's start-up work (the distance cache
-	// keeps a read open while it reads more; a write queued then stalls both).
-	startDelay = 15 * time.Second
 )
+
+// Background skips the minute rounds while the phone app is not on screen: Android blocks its
+// network then, so they would only fail and show "Offline" when it comes back.
+var Background atomic.Bool
 
 // Engine runs the sync for one database.
 type Engine struct {
@@ -49,6 +50,7 @@ type Engine struct {
 	logf      func(string, ...any)
 	onApplied func()
 
+	conns  *connections
 	fs     *firestore
 	auth   *firebaseAuth
 	ts     tokenSource
@@ -57,11 +59,9 @@ type Engine struct {
 	idMu sync.Mutex
 	id   identity
 
-	run  sync.Mutex // one sync cycle at a time
-	kick chan struct{}
-	// background skips the minute rounds while the phone app is not on screen: Android blocks its
-	// network then, so they would only fail and show "Offline" when it comes back.
-	background atomic.Bool
+	run    sync.Mutex                         // one sync cycle at a time
+	cancel atomic.Pointer[context.CancelFunc] // ends the latest cycle
+	kick   chan struct{}
 
 	stMu      sync.Mutex
 	syncing   bool
@@ -77,9 +77,12 @@ func New(ctx context.Context, db *sql.DB, accountFile string, cfg Config, logf f
 	if cfg.DeviceName == "" {
 		cfg.DeviceName = "Web Logbook"
 	}
-	httpc := &http.Client{Timeout: 60 * time.Second}
+	conns := &connections{}
+	conns.Store(http.DefaultTransport.(*http.Transport).Clone())
+	httpc := &http.Client{Timeout: 60 * time.Second, Transport: conns}
 	e := &Engine{
-		db: db, cfg: cfg, idPath: accountFile, logf: logf, onApplied: onApplied,
+		conns: conns,
+		db:    db, cfg: cfg, idPath: accountFile, logf: logf, onApplied: onApplied,
 		fs:   &firestore{base: or(cfg.FirestoreURL, "https://firestore.googleapis.com/v1"), project: cfg.ProjectID, http: httpc},
 		auth: &firebaseAuth{apiKey: cfg.APIKey, identityURL: or(cfg.IdentityURL, "https://identitytoolkit.googleapis.com/v1"), tokenURL: or(cfg.TokenURL, "https://securetoken.googleapis.com/v1/token"), http: httpc},
 		device: &googleDevice{clientID: cfg.GoogleClientID, clientSecret: cfg.GoogleClientSecret,
@@ -112,25 +115,44 @@ func or(a, b string) string {
 	return b
 }
 
-// SetBackground tells the engine whether its app is off screen (the phone app); see background.
-func (e *Engine) SetBackground(b bool) { e.background.Store(b) }
-
-// Run syncs every minute (unless in the background) and shortly after each Kick until ctx ends.
-func (e *Engine) Run(ctx context.Context) {
-	select {
-	case <-ctx.Done():
-		return
-	case <-time.After(startDelay):
+// Reconnect is for when the phone app comes back on screen. Connections from before may have died
+// while the phone slept, and a request on a dead one hangs until the client's timeout. So the next
+// cycle connects anew, and one still under way ends here.
+func (e *Engine) Reconnect() {
+	e.conns.renew()
+	if cancel := e.cancel.Load(); cancel != nil {
+		(*cancel)()
 	}
+}
+
+// connections carries the engine's requests. Closing idle connections would not be enough to leave
+// dead ones: HTTP/2 keeps one for reuse when the request on it was cancelled.
+type connections struct{ atomic.Pointer[http.Transport] }
+
+func (c *connections) RoundTrip(r *http.Request) (*http.Response, error) {
+	return c.Load().RoundTrip(r)
+}
+
+// renew makes every request from now on use a new connection.
+func (c *connections) renew() {
+	old := c.Load()
+	c.Store(old.Clone())
+	old.CloseIdleConnections()
+}
+
+// Run syncs every minute and at the start (unless in the background), and shortly after each Kick, until ctx ends.
+func (e *Engine) Run(ctx context.Context) {
 	t := time.NewTicker(interval)
 	defer t.Stop()
-	e.Kick()
+	if !Background.Load() {
+		e.Kick()
+	}
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-t.C:
-			if e.background.Load() {
+			if Background.Load() {
 				continue
 			}
 		case <-e.kick:
@@ -158,6 +180,9 @@ func (e *Engine) Kick() {
 func (e *Engine) Sync(ctx context.Context) error {
 	e.run.Lock()
 	defer e.run.Unlock()
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	e.cancel.Store(&cancel)
 	e.setSyncing(true)
 	err := e.cycle(ctx)
 	e.setSyncing(false)

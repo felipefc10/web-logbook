@@ -414,7 +414,7 @@ fun Page(
     }
 }
 
-/** Synced / N pending / offline / conflicts, always visible like the web UI's version chip. */
+/** Syncing / synced / N pending / offline / conflicts, always visible like the web UI's version chip. */
 @Composable
 fun SyncChip() {
     val nav = LocalNav.current
@@ -423,9 +423,11 @@ fun SyncChip() {
     val conflicts = s.int("conflicts")
     val pending = s.int("pending")
     val signedIn = s.str("signed_in") == "true"
+    val syncing by Store.syncing.collectAsState()
     val err = s.str("last_error")
     val (label, color, icon) = when {
         !signedIn -> Triple("Sign in", MaterialTheme.colorScheme.secondary, Icons.Outlined.CloudOff)
+        syncing > 0 -> Triple("Syncing…", MaterialTheme.colorScheme.secondary, Icons.Outlined.CloudSync)
         conflicts > 0 -> Triple("$conflicts conflict" + if (conflicts > 1) "s" else "", MaterialTheme.colorScheme.error, Icons.Outlined.Warning)
         err.isNotBlank() -> Triple(if (pending > 0) "$pending offline" else "Offline", Color(0xFFB26A00), Icons.Outlined.CloudOff)
         pending > 0 -> Triple("$pending pending", MaterialTheme.colorScheme.secondary, Icons.Outlined.CloudUpload)

@@ -115,15 +115,22 @@ func (m *DBModel) CreateDistanceCache() {
 	}
 	defer rows.Close()
 
+	var routes [][2]string
 	for rows.Next() {
 		var dep, arr string
 		if err := rows.Scan(&dep, &arr); err != nil {
 			return
 		}
 
-		m.Distance(dep, arr)
+		routes = append(routes, [2]string{dep, arr})
 	}
 	if err = rows.Err(); err != nil {
 		return
+	}
+
+	// fork: only now, with the read above closed. Distance reads the airports, and with a write
+	// queued between the two reads they would block each other ("database is locked").
+	for _, r := range routes {
+		m.Distance(r[0], r[1])
 	}
 }

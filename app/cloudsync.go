@@ -57,6 +57,7 @@ func (app *application) startCloudSync() {
 			app.timeFieldsAutoFormat = s.TimeFieldsAutoFormat
 		}
 	}
+	cloudsync.Background.Store(localToken != "") // only the phone app has one, and it says when it is on screen
 	start := func() error {
 		e, err := cloudsync.New(context.Background(), app.db.DB, app.config.db.dsn+".sync-account.json", cfg, app.infoLog.Printf, onApplied)
 		if err != nil {
@@ -200,20 +201,22 @@ func (app *application) HandlerApiSyncNow(w http.ResponseWriter, r *http.Request
 }
 
 // HandlerApiSyncForeground takes true when the phone app comes on screen and false when it leaves:
-// it syncs at once on return, and skips the minute rounds while away (fork).
+// it syncs before it answers on return, and skips the minute rounds while away (fork).
 func (app *application) HandlerApiSyncForeground(w http.ResponseWriter, r *http.Request) {
-	cloudSync := syncOn(w)
-	if cloudSync == nil {
-		return
-	}
 	var on bool
 	if err := json.NewDecoder(r.Body).Decode(&on); err != nil {
 		app.writeErrorResponse(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	cloudSync.SetBackground(!on)
+	cloudsync.Background.Store(!on) // also when sync is still starting
+	cloudSync := syncOn(w)
+	if cloudSync == nil {
+		return
+	}
 	if on {
-		cloudSync.Kick()
+		cloudSync.Reconnect()
+		app.HandlerApiSyncNow(w, r)
+		return
 	}
 	app.writeOkResponse(w, "OK")
 }
