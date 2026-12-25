@@ -1,0 +1,116 @@
+name: Sync tests
+
+# Fork addition. Tests every pull request into sync, and sync itself after a push,
+# with the same commands as sync-release.yml. It only tests: it uses no secrets, has
+# read-only access and publishes nothing (sync-release.yml does, on v*-sync* tags).
+
+on:
+  push:
+    branches: [sync]
+  pull_request:
+    branches: [sync]
+
+permissions:
+  contents: read
+
+# A newer push replaces the run still going for the same pull request or branch.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ui:
+    name: UI
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/ui/package-lock.json
+      - name: Build UI (runs the UI tests)
+        run: make npm_install build_ui
+
+  go:
+    name: Go and cloud sync
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/ui/package-lock.json
+      - uses: actions/setup-java@v6 # the Firestore emulator runs on Java
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.npm/_npx
+            ~/.cache/firebase/emulators
+          key: firestore-emulator-${{ runner.os }}-firebase-tools-13
+      # The Go code embeds app/ui/dist. The UI job runs the UI tests, so this only builds.
+      - name: Build UI
+        run: |
+          make npm_install
+          cd app/ui && npx vite build
+      - run: go vet ./...
+      - name: Go tests, sync tests against the Firestore emulator
+        run: |
+          echo '{"emulators":{"firestore":{"port":8085,"host":"127.0.0.1"},"ui":{"enabled":false}}}' > "$RUNNER_TEMP/firebase.json"
+          cd "$RUNNER_TEMP"
+          SOAK_RUNS=12 npx -y firebase-tools@13 emulators:exec --only firestore --project demo-logbook \
+            "cd '$GITHUB_WORKSPACE' && go test ./..."
+
+  android:
+    name: Android unit tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+      # The Firebase plugin stops the build without this file. Nothing in it is real, and the
+      # unit tests never contact Firebase; releases write the real one from a secret.
+      - name: Placeholder google-services.json
+        run: |
+          cat > android/app/google-services.json <<'JSON'
+          {
+            "project_info": { "project_number": "000000000000", "project_id": "placeholder-not-a-project" },
+            "client": [
+              {
+                "client_info": {
+                  "mobilesdk_app_id": "1:000000000000:android:0000000000000000",
+                  "android_client_info": { "package_name": "pt.felipe.logbook" }
+                },
+                "oauth_client": [],
+                "api_key": [{ "current_key": "PLACEHOLDER-NOT-A-KEY" }],
+                "services": {}
+              }
+            ],
+            "configuration_version": "1"
+          }
+          JSON
+      - name: Unit tests
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew testDebugUnitTest --no-daemon
