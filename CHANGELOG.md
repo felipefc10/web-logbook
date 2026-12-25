@@ -1,5 +1,13 @@
 # Changelog
 
+## [5.1.0] - 23.12.2026
+
+- Update: Golang and npm packages/security patches.
+- New: Named API keys can now be created and revoked in Settings (with optional read-only scope).
+- New: Currency rules can now be filtered by aircraft type in addition to aircraft categories.
+- Fix: Table sorting state is now preserved in local storage across navigation.
+- Fix: Sorting the logbook by date now uses departure time as a tie-breaker for flights on the same day.
+
 ## [5.0.2] - 01.12.2026
 
 - Fix: Night time calculation for return flights.

@@ -1,7 +1,7 @@
 package driver
 
 var (
-	schemaVersion = "106"
+	schemaVersion = "108" // fork: above upstream's 107 (api_keys, aircraft_types) and the fork's own 106 (cc_time)
 
 	UUID      = ColumnType{SQLite: "TEXT", MySQL: "VARCHAR(36)"}
 	DateTime  = ColumnType{SQLite: "TEXT", MySQL: "VARCHAR(32)"}
@@ -109,6 +109,16 @@ var tokensTable = NewTable("tokens", "id", ColumnType{SQLite: "INTEGER", MySQL: 
 		{Name: "created_at", Type: DateTime, Properties: "NOT NULL"},
 	})
 
+var apiKeysTable = NewTable("api_keys", "uuid", UUID,
+	[]Column{
+		{Name: "name", Type: SmallText, Properties: "NOT NULL"},
+		{Name: "key_hash", Type: SmallText, Properties: "NOT NULL", Index: true},
+		{Name: "key_prefix", Type: SmallText, Properties: "NOT NULL"},
+		{Name: "scope", Type: SmallText, Properties: "NOT NULL"},
+		{Name: "created_at", Type: DateTime, Properties: "NOT NULL"},
+		{Name: "last_used_at", Type: DateTime},
+	})
+
 var aircraftsTable = NewTable("aircrafts", "reg_name", SmallText,
 	[]Column{
 		{Name: "aircraft_model", Type: SmallText, Properties: "NOT NULL"},
@@ -130,7 +140,8 @@ var currencyTable = NewTable("currency", "uuid", UUID,
 		{Name: "time_frame_value", Type: Int, Properties: "NOT NULL"},
 		{Name: "time_frame_since", Type: DateTime, Properties: "NOT NULL DEFAULT ''"},
 		{Name: "comparison", Type: SmallText, Properties: "NOT NULL"},
-		{Name: "filters", Type: FullText},
+		{Name: "filters", Type: FullText}, // category filter
+		{Name: "aircraft_types", Type: FullText},
 		{Name: "sub_metrics", Type: FullText},
 	})
 
