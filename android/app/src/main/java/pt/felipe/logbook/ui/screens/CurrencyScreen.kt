@@ -40,7 +40,7 @@ private val UNITS = listOf("days" to "Days", "calendar_months" to "Calendar mont
 private val COMPARISONS = listOf(">=", ">", "=", "<", "<=").map { it to it }
 
 private fun newCurrency() = jsonOf("uuid" to "new", "name" to "New Currency", "metric" to "time.total_time", "target_value" to 0,
-    "comparison" to ">=", "time_frame" to mapOf("unit" to "days", "value" to 90), "filters" to "", "sub_metrics" to "")
+    "comparison" to ">=", "time_frame" to mapOf("unit" to "days", "value" to 90), "filters" to "", "aircraft_types" to "", "sub_metrics" to "")
 
 @Composable
 fun CurrencyScreen() {
@@ -51,7 +51,8 @@ fun CurrencyScreen() {
     var editing by remember { mutableStateOf<JsonObject?>(null) }
     var presets by remember { mutableStateOf(false) }
     suspend fun load() { rules = Store.api().get("/api/currency/list").list.filterIsInstance<JsonObject>() }
-    LaunchedEffect(Unit) { scope.act { load() } }
+    val synced = Store.sync.collectAsState().value.long("applied")
+    LaunchedEffect(synced) { scope.act { load() } } // again when sync changed a rule, or saving an old copy would undo it
     val tf = Store.timeFormat
     val metrics = currencyMetrics().toMap()
 
@@ -85,6 +86,7 @@ fun CurrencyScreen() {
                         append(if (rule.str("time_frame.unit") in setOf("since", "all_time")) unit + (if (rule.str("time_frame.unit") == "since") " " + formatDate(rule.str("time_frame.since"), Store.dateFormat) else "")
                         else "Last ${rule.int("time_frame.value")} ${unit.lowercase()}")
                         if (rule.str("filters").isNotBlank()) append(" · ${rule.str("filters")}")
+                        if (rule.str("aircraft_types").isNotBlank()) append(" · ${rule.str("aircraft_types")}")
                         expiry?.let { append(if (it.isBefore(LocalDate.now())) " · expired ${formatDate(it.toString(), Store.dateFormat)}" else " · valid until ${formatDate(it.toString(), Store.dateFormat)}") }
                     }, style = MaterialTheme.typography.bodySmall)
                 }
@@ -147,6 +149,8 @@ private fun CurrencyDialog(initial: JsonObject, onDismiss: () -> Unit, onSaved: 
     fun set(p: String, v: Any) { c = c.with(p, toJson(v)) }
     val metrics = currencyMetrics()
     val categories = Store.aircrafts.collectAsState().value.flatMap { it.str("category").split(',') }.map { it.trim() }.filter { it.isNotEmpty() }.distinct().sorted()
+    val flights by Store.flights.collectAsState()
+    val types = remember(flights) { flights.map { it.str("aircraft.model").trim() }.filter { it.isNotEmpty() }.distinct().sorted() }
     var subs by remember { mutableStateOf(subMetrics(c)) }
     fun setSubs(l: List<JsonObject>) { subs = l; c = c.with("sub_metrics", JsonPrimitive(JsonArray(l).toString())) }
 
@@ -169,6 +173,7 @@ private fun CurrencyDialog(initial: JsonObject, onDismiss: () -> Unit, onSaved: 
                     }
                 }
                 TagsInput("Aircraft categories (filter)", c.str("filters"), categories, { set("filters", it) })
+                TagsInput("Aircraft types (filter)", c.str("aircraft_types"), types, { set("aircraft_types", it) })
                 Text("Sub-metrics (counted only on flights with the main metric)", style = MaterialTheme.typography.labelLarge)
                 subs.forEachIndexed { i, s ->
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {

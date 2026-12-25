@@ -161,23 +161,56 @@ func (f *firestore) changesAfter(ctx context.Context, token, uid, curTime, curNa
 		}
 	}
 	var out []struct {
-		Document *struct {
-			Name       string                     `json:"name"`
-			Fields     map[string]json.RawMessage `json:"fields"`
-			UpdateTime string                     `json:"updateTime"`
-		} `json:"document"`
+		Document *document `json:"document"`
 	}
 	if err := f.call(ctx, token, f.userPath(uid)+":runQuery", map[string]any{"structuredQuery": q}, &out); err != nil {
 		return nil, err
 	}
-	var docs []remoteDoc
+	var found []*document
 	for _, r := range out {
-		if r.Document == nil {
+		found = append(found, r.Document)
+	}
+	return remoteDocs(found)
+}
+
+// get returns the documents of the rows pks of one table; a row the cloud does not have is left out.
+func (f *firestore) get(ctx context.Context, token, uid, tbl string, pks []string) ([]remoteDoc, error) {
+	if len(pks) == 0 {
+		return nil, nil
+	}
+	var names []string
+	for _, pk := range pks {
+		names = append(names, f.userPath(uid)+"/rows/"+docID(tbl, pk))
+	}
+	var out []struct {
+		Found *document `json:"found"`
+	}
+	if err := f.call(ctx, token, f.root()+":batchGet", map[string]any{"documents": names}, &out); err != nil {
+		return nil, err
+	}
+	var found []*document
+	for _, r := range out {
+		found = append(found, r.Found)
+	}
+	return remoteDocs(found)
+}
+
+// document is a document as Firestore's API returns it.
+type document struct {
+	Name       string                     `json:"name"`
+	Fields     map[string]json.RawMessage `json:"fields"`
+	UpdateTime string                     `json:"updateTime"`
+}
+
+func remoteDocs(found []*document) ([]remoteDoc, error) {
+	var docs []remoteDoc
+	for _, r := range found {
+		if r == nil {
 			continue
 		}
-		d := remoteDoc{name: r.Document.Name, updateTime: r.Document.UpdateTime}
+		d := remoteDoc{name: r.Name, updateTime: r.UpdateTime}
 		fields := map[string]any{}
-		for k, raw := range r.Document.Fields {
+		for k, raw := range r.Fields {
 			v, err := decodeValue(raw)
 			if err != nil {
 				return nil, fmt.Errorf("cloudsync: %s field %s: %w", d.name, k, err)
