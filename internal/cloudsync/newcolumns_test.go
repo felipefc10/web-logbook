@@ -131,6 +131,86 @@ func TestNewColumnIsFilledBeforeAWaitingEditIsSent(t *testing.T) {
 	wantNoConflicts(t, ha, phone)
 }
 
+// The completion Home Assistant waits to send is no edit: another edit on the older phone just applies.
+func TestCompletedRowIsNoConflict(t *testing.T) {
+	uid := uuid.NewString()
+	ha, phone := newInst(t, uid, "Home Assistant"), olderInst(t, uid, "Phone")
+	rule := ha.addRule("Passengers")
+	ha.exec(`UPDATE currency SET aircraft_types = 'C172' WHERE uuid = ?`, rule)
+	syncAll(ha, phone)
+
+	phone.exec(`UPDATE currency SET name = 'First' WHERE uuid = ?`, rule)
+	phone.sync()
+	if err := ha.e.pull(context.Background(), "owner", ha.e.identity()); err != nil { // and no push: the network is gone
+		t.Fatal(err)
+	}
+	ha.exec(`UPDATE currency SET aircraft_types = 'C172,PA28' WHERE uuid = ?`, rule) // an edit of the types alone survives too
+	phone.exec(`UPDATE currency SET name = 'Second' WHERE uuid = ?`, rule)
+	phone.sync()
+	syncAll(ha, phone)
+	ha.wantRule(rule, "Second", "C172,PA28")
+	wantNoConflicts(t, ha, phone)
+}
+
+// A row completed when an instance joins keeps the time of the edit it completes.
+func TestCompletedRowKeepsItsTime(t *testing.T) {
+	uid := uuid.NewString()
+	phone, ha := olderInst(t, uid, "Phone"), newInst(t, uid, "Home Assistant")
+	phone.sync()
+	rule := phone.addRule("Passengers") // after the first sync, so it goes out with its own time
+	phone.sync()
+	stored := func() remoteDoc {
+		docs, err := phone.e.fs.get(context.Background(), "owner", uid, "currency", []string{rule, "not in the cloud"})
+		if err != nil || len(docs) != 1 {
+			t.Fatalf("%d documents, %v", len(docs), err)
+		}
+		return docs[0]
+	}
+	edited := stored().changedAt
+
+	ha.addFlight("made-up") // with a flight it merges instead of taking the cloud copy
+	ha.exec(`INSERT INTO currency (uuid, name, metric, target_value, time_frame_unit, time_frame_value, comparison, filters, aircraft_types)
+		VALUES (?, 'Passengers', 'landings.all', 3, 'days', 90, '>=', '', 'C172')`, rule)
+	ha.exec(`DELETE FROM cloudsync_outbox`)
+	ha.sync()
+	if d := stored(); d.data["aircraft_types"] != "C172" || d.changedAt != edited {
+		t.Fatalf("types %v, edited at %d, want C172 at %d", d.data["aircraft_types"], d.changedAt, edited)
+	}
+}
+
+// A column upstream dropped can still be in an old database; it must not make instances send rows back and forth.
+func TestLeftoverColumnIsNotSentAgain(t *testing.T) {
+	c, _ := tableByName("currency")
+	if holdsMore(c, Row{"uuid": "a", "update_time": int64(1), "aircraft_types": ""}, Row{"uuid": "a"}) {
+		t.Fatal("only newerColumns may complete a row")
+	}
+}
+
+// Fails when an update adds a column to a synced table.
+func TestSyncedColumnsAreKnown(t *testing.T) {
+	db, err := driver.OpenDB("sqlite", filepath.Join(t.TempDir(), "web-logbook.sql"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if err := install(context.Background(), db); err != nil {
+		t.Fatal(err)
+	}
+	known := map[string]int{
+		"logbook": 31, "airports_custom": 7, "settings2": 2, "licensing": 10, "attachments": 4, "aircrafts": 3,
+		"aircraft_categories": 3, "currency": 11, "custom_fields": 8, "persons": 7, "person_to_log": 4, conflictsTable: 10,
+	}
+	for _, tbl := range syncedTables {
+		cols, err := columns(context.Background(), db, tbl.name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(cols) != known[tbl.name] {
+			t.Errorf("%s has %d columns, known are %d: add a new one to newerColumns, then update the number here", tbl.name, len(cols), known[tbl.name])
+		}
+	}
+}
+
 // API keys (upstream 5.1.0) open one instance's API: they are never queued, whatever happens to them.
 func TestAPIKeysAreNotQueued(t *testing.T) {
 	db, err := driver.OpenDB("sqlite", filepath.Join(t.TempDir(), "web-logbook.sql"))
