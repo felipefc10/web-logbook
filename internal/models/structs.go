@@ -361,9 +361,10 @@ type Currency struct {
 		Value int    `json:"value"`
 		Since string `json:"since"`
 	} `json:"time_frame"`
-	Comparison string `json:"comparison"`
-	Filters    string `json:"filters"`
-	SubMetrics string `json:"sub_metrics"`
+	Comparison    string `json:"comparison"`
+	Filters       string `json:"filters"` // category filter
+	AircraftTypes string `json:"aircraft_types"`
+	SubMetrics    string `json:"sub_metrics"`
 }
 
 // CustomField is a type for custom fields
@@ -376,4 +377,20 @@ type CustomField struct {
 	StatsFunction string `json:"stats_function"`
 	PDFHeader     string `json:"pdf_header"`
 	PDFCategory   string `json:"pdf_category"`
+}
+
+const (
+	APIKeyScopeReadWrite = "read_write"
+	APIKeyScopeReadOnly  = "read_only"
+	APIKeyPrefix         = "wlb_"
+)
+
+// APIKey is a type for long-lived API keys used by external integrations
+type APIKey struct {
+	UUID       string `json:"uuid"`
+	Name       string `json:"name"`
+	KeyPrefix  string `json:"key_prefix"`
+	Scope      string `json:"scope"`
+	CreatedAt  string `json:"created_at"`
+	LastUsedAt string `json:"last_used_at"`
 }
