@@ -359,15 +359,10 @@ func (e *Engine) applyPage(ctx context.Context, docs []remoteDoc, myDevice strin
 			pending.Valid = false
 		}
 		if !pending.Valid {
-			if err := apply(ctx, tx, t, d); err != nil {
+			if err := applyRemote(ctx, tx, t, d, local); err != nil {
 				return false, err
 			}
 			applied = true
-			if holdsMore(local, d.data) {
-				if err := requeue(ctx, tx, d); err != nil {
-					return false, err
-				}
-			}
 			continue
 		}
 		if sameRow(t, local, d.data) {
@@ -385,18 +380,13 @@ func (e *Engine) applyPage(ctx context.Context, docs []remoteDoc, myDevice strin
 		quiet := t.name == conflictsTable || (fresh && pending.Int64 == 0)
 		c := conflictRec{t: t, pk: d.pk}
 		if remoteWins {
-			if err := apply(ctx, tx, t, d); err != nil {
-				return false, err
-			}
-			applied = true
 			if _, err := tx.ExecContext(ctx, `DELETE FROM cloudsync_outbox WHERE tbl = ? AND pk = ?`, d.table, d.pk); err != nil {
 				return false, err
 			}
-			if holdsMore(local, d.data) {
-				if err := requeue(ctx, tx, d); err != nil {
-					return false, err
-				}
+			if err := applyRemote(ctx, tx, t, d, local); err != nil {
+				return false, err
 			}
+			applied = true
 			c.winDev, c.winChanged, c.winData = d.deviceName, d.changedAt, d.data
 			c.loseDev, c.loseChanged, c.loseData = e.cfg.DeviceName, pending.Int64, local
 		} else {
