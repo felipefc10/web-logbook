@@ -45,6 +45,7 @@ func OpenDB(engine string, dsn string) (*sql.DB, error) {
 func validateDB(db *sql.DB, engine string) error {
 	metadataTable.initTable(db, engine)
 	version := getSchemaVersion(db)
+	hadCrossCountry := crossCountryStored(db) // fork: before the tables are updated
 
 	if version != "unknown" {
 		versionInt, err := strconv.Atoi(version)
@@ -79,8 +80,9 @@ func validateDB(db *sql.DB, engine string) error {
 			}
 		}
 
-		// fork: cc_time is stored from schema 106; fill it once for the flights logged before
-		if v, err := strconv.Atoi(version); err == nil && v < crossCountrySchema {
+		// fork: cc_time is stored from schema 106; fill it once for the flights logged before.
+		// A database from upstream 5.1.0 is at 107 without it.
+		if v, err := strconv.Atoi(version); err == nil && (v < crossCountrySchema || !hadCrossCountry) {
 			if err := fillCrossCountry(db); err != nil {
 				return fmt.Errorf("cross-country migration failed: %w", err)
 			}
